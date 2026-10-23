@@ -11,3 +11,5 @@ wheels/
 
 # Local config
 .env
+
+atlas-credentials.env

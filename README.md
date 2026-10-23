@@ -18,6 +18,30 @@ uv run fastapi dev            # http://127.0.0.1:8000  (docs at /docs)
 | `JUNE_REASONING` | `true` | Stream the model's thinking (thinking-capable models only) |
 | `OLLAMA_BASE_URL` | Ollama default | Only if Ollama is not on `localhost:11434` |
 | `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Browser origins allowed to call the API |
+| `MONGODB_URI` | none (required) | MongoDB Atlas connection string; also read from `atlas-credentials.env` |
+| `MONGODB_DB` | `june_ai` | Database for money-management data |
+
+## Money management API (`/api/v1`, docs at `/docs`)
+
+Needs MongoDB with transaction support (Atlas works; a standalone `mongod` does not).
+Layers: `routes` → `controllers` → `services` → `repositories` (only repositories touch the DB).
+
+| Resource | Endpoints |
+|---|---|
+| `/money-sources` | `POST`, `GET ?is_active=`, `GET/PATCH/DELETE /{id}` |
+| `/cards` | `POST`, `GET ?source_id=&is_active=`, `GET/PATCH/DELETE /{id}` |
+| `/categories` | `POST`, `GET ?category_type=&is_active=`, `GET/PATCH/DELETE /{id}` |
+| `/transactions` | `POST`, `GET ?source_id=&card_id=&category_id=&transaction_type=&status=&date_from=&date_to=&limit=&offset=`, `GET/PATCH/DELETE /{id}` |
+
+- `DELETE` on sources, cards and categories only marks them inactive; `DELETE` on a transaction removes it.
+- A money source's `current_balance` only changes through `completed` transactions. Creating, editing
+  (including completing or cancelling) and deleting a transaction update the balance in the same
+  database transaction. Balances may go negative.
+- Income/expense transactions need a matching category type; adjustments take no category and need a
+  description. A card must belong to the transaction's money source. Inactive sources, cards and
+  categories cannot be used on new transactions.
+- Errors: `404` not found, `409` duplicate category, `422` business-rule or validation failure.
+- Amounts are decimals with at most 2 places and are returned as strings.
 
 ## Endpoints
 
