@@ -1,5 +1,4 @@
-from june_backend.agent.graph import build_agent
+from june_backend.agent.runtime import agent_lifespan, get_agent
+from june_backend.agent.tracing import trace_config
 
-agent = build_agent()
-
-__all__ = ["agent"]
+__all__ = ["agent_lifespan", "get_agent", "trace_config"]

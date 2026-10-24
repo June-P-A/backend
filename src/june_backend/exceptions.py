@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Iterable, Mapping
 from typing import Any, ClassVar
 
 from fastapi import FastAPI, Request
@@ -69,12 +70,16 @@ async def _handle_domain_error(_: Request, exc: DomainError) -> JSONResponse:
     return _error_response(exc.status_code, exc.code, exc.message, fields)
 
 
-async def _handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
-    fields = [
+def validation_fields(errors: Iterable[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """Turn Pydantic/FastAPI validation errors into `{field, message}` pairs without the input values."""
+    return [
         {"field": _field_path(error["loc"]), "message": _clean_message(error["msg"])}
-        for error in exc.errors()
+        for error in errors
     ]
-    return _error_response(422, "validation_error", "Some fields are invalid.", fields)
+
+
+async def _handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    return _error_response(422, "validation_error", "Some fields are invalid.", validation_fields(exc.errors()))
 
 
 async def _handle_database_error(request: Request, exc: PyMongoError) -> JSONResponse:

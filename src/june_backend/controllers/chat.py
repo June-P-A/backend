@@ -4,7 +4,7 @@ from collections.abc import AsyncIterable
 from fastapi.sse import ServerSentEvent
 from langchain.messages import HumanMessage
 
-from june_backend.agent import agent
+from june_backend.agent import get_agent, trace_config
 
 logger = logging.getLogger(__name__)
 
@@ -18,9 +18,10 @@ async def stream_chat(message: str) -> AsyncIterable[ServerSentEvent]:
     yield _status("Thinking...")
 
     try:
-        async for mode, payload in agent.astream(
+        async for mode, payload in get_agent().astream(
             {"messages": [HumanMessage(content=message)]},
             stream_mode=["messages", "updates"],
+            config=trace_config(),
         ):
             if mode == "messages":
                 chunk, metadata = payload

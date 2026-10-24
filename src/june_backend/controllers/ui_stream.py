@@ -13,7 +13,7 @@ from typing import Any
 
 from langchain.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 
-from june_backend.agent import agent
+from june_backend.agent import get_agent, trace_config
 from june_backend.models.chat import UIMessage
 
 logger = logging.getLogger(__name__)
@@ -141,9 +141,10 @@ async def _chunks(ui_messages: list[UIMessage]) -> AsyncIterator[Chunk]:
     yield {"type": "start-step"}
 
     try:
-        async for mode, payload in agent.astream(
+        async for mode, payload in get_agent().astream(
             {"messages": to_langchain_messages(ui_messages)},
             stream_mode=["messages", "updates"],
+            config=trace_config(),
         ):
             if mode == "messages":
                 message, metadata = payload
