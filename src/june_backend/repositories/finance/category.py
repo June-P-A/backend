@@ -14,7 +14,7 @@ def _unique_name_per_type() -> Iterator[None]:
     try:
         yield
     except DuplicateKeyError as exc:
-        raise ConflictError("A category with this name and type already exists") from exc
+        raise ConflictError("A category with this name and type already exists", field="name") from exc
 
 
 class CategoryRepository(BaseRepository[Category]):

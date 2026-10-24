@@ -94,8 +94,8 @@ class TransactionService:
         source = await self._sources.get(record.source_id, db_session)
         require_usable(
             source,
-            "Money source",
-            record.source_id,
+            "money source",
+            field="source_id",
             must_be_active=previous is None or previous.source_id != record.source_id,
         )
 
@@ -103,25 +103,31 @@ class TransactionService:
             card = await self._cards.get(record.card_id, db_session)
             card = require_usable(
                 card,
-                "Card",
-                record.card_id,
+                "card",
+                field="card_id",
                 must_be_active=previous is None or previous.card_id != record.card_id,
             )
             if card.source_id != record.source_id:
-                raise BusinessRuleError("The card does not belong to the transaction's money source")
+                raise BusinessRuleError(
+                    "The card does not belong to the selected money source", field="card_id"
+                )
 
         if record.category_id is not None:
             expected_type = _CATEGORY_FOR_TYPE.get(record.transaction_type)
             if expected_type is None:
-                raise BusinessRuleError("Adjustment transactions cannot have a category")
+                raise BusinessRuleError(
+                    "Adjustment transactions cannot have a category", field="category_id"
+                )
             category = await self._categories.get(record.category_id, db_session)
             category = require_usable(
                 category,
-                "Category",
-                record.category_id,
+                "category",
+                field="category_id",
                 must_be_active=previous is None or previous.category_id != record.category_id,
             )
             if category.category_type != expected_type:
                 raise BusinessRuleError(
-                    f"A {record.transaction_type} transaction needs a {expected_type} category"
+                    # Both category types start with a vowel, hence "an".
+                    f"{record.transaction_type.capitalize()} transactions need an {expected_type} category",
+                    field="category_id",
                 )

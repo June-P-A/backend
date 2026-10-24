@@ -19,6 +19,10 @@ class TransactionType(StrEnum):
     ADJUSTMENT_OUT = "adjustment_out"
 
 
+# Transaction types that add money to a source; every other type takes money out.
+INFLOW_TYPES = frozenset({TransactionType.INCOME, TransactionType.ADJUSTMENT_IN})
+
+
 class TransactionStatus(StrEnum):
     PENDING = "pending"
     COMPLETED = "completed"

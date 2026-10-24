@@ -1,25 +1,32 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, Field
 
-from june_backend.models.finance import TransactionStatus, TransactionType
+from june_backend.models.finance import CategoryType, TransactionStatus, TransactionType
 from june_backend.models.finance.base import utc_now
-from june_backend.schemas.common import PatchModel, PositiveMoney, ResponseModel
+from june_backend.schemas.common import (
+    BusinessDate,
+    DateRangeQuery,
+    OptionalText,
+    PatchModel,
+    PositiveMoney,
+    RequestModel,
+    ResponseModel,
+)
 
 
-class TransactionCreate(BaseModel):
+class TransactionCreate(RequestModel):
     source_id: UUID
     card_id: UUID | None = None
     category_id: UUID | None = None
     title: str = Field(min_length=1, max_length=150)
-    description: str | None = None
+    description: OptionalText = None
     amount: PositiveMoney
     transaction_type: TransactionType
     status: TransactionStatus = TransactionStatus.PENDING
-    transaction_date: datetime = Field(default_factory=utc_now)
+    transaction_date: BusinessDate = Field(default_factory=utc_now)
 
 
 class TransactionUpdate(PatchModel):
@@ -29,33 +36,33 @@ class TransactionUpdate(PatchModel):
     card_id: UUID | None = None
     category_id: UUID | None = None
     title: str | None = Field(default=None, min_length=1, max_length=150)
-    description: str | None = None
+    description: OptionalText = None
     amount: PositiveMoney | None = None
     transaction_type: TransactionType | None = None
     status: TransactionStatus | None = None
-    transaction_date: datetime | None = None
+    transaction_date: BusinessDate | None = None
 
 
-class TransactionFilters(BaseModel):
-    """Query parameters for listing transactions."""
+class TransactionQuery(DateRangeQuery):
+    """Filters shared by the transaction list, summary and CSV export."""
 
-    model_config = ConfigDict(extra="forbid")
-
+    q: str | None = Field(default=None, max_length=100)
     source_id: UUID | None = None
     card_id: UUID | None = None
     category_id: UUID | None = None
     transaction_type: TransactionType | None = None
     status: TransactionStatus | None = None
-    date_from: datetime | None = None
-    date_to: datetime | None = None
+
+
+class TransactionFilters(TransactionQuery):
+    """Query parameters for listing transactions one page at a time."""
+
     limit: int = Field(default=50, ge=1, le=200)
     offset: int = Field(default=0, ge=0)
 
-    @model_validator(mode="after")
-    def _date_range_is_ordered(self) -> Self:
-        if self.date_from and self.date_to and self.date_from > self.date_to:
-            raise ValueError("date_from must not be after date_to")
-        return self
+
+class CategoryBreakdownQuery(DateRangeQuery):
+    category_type: CategoryType = CategoryType.EXPENSE
 
 
 class TransactionResponse(ResponseModel):
@@ -71,3 +78,26 @@ class TransactionResponse(ResponseModel):
     transaction_date: datetime
     created_at: datetime
     updated_at: datetime
+
+
+class TransactionSummary(BaseModel):
+    """Totals of completed transactions. Inflow = income + adjustment_in; outflow = the rest."""
+
+    inflow: Decimal
+    outflow: Decimal
+    net: Decimal
+    inflow_count: int
+    outflow_count: int
+
+
+class MonthlyCashflow(BaseModel):
+    month: str = Field(description="Calendar month as YYYY-MM (UTC)")
+    inflow: Decimal
+    outflow: Decimal
+
+
+class CategoryTotal(BaseModel):
+    category_id: UUID
+    name: str
+    total: Decimal
+    count: int

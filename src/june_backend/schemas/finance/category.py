@@ -1,16 +1,17 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from june_backend.models.finance import CategoryType
-from june_backend.schemas.common import PatchModel, ResponseModel
+from june_backend.schemas.common import OptionalText, PatchModel, RequestModel, ResponseModel
 
 
-class CategoryCreate(BaseModel):
+class CategoryCreate(RequestModel):
     name: str = Field(min_length=1, max_length=80)
     category_type: CategoryType
-    description: str | None = None
+    description: OptionalText = None
+    is_active: bool = True
 
 
 class CategoryUpdate(PatchModel):
@@ -19,7 +20,7 @@ class CategoryUpdate(PatchModel):
     nullable_fields = frozenset({"description"})
 
     name: str | None = Field(default=None, min_length=1, max_length=80)
-    description: str | None = None
+    description: OptionalText = None
     is_active: bool | None = None
 
 

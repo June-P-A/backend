@@ -1,6 +1,7 @@
 from june_backend.models.finance.card import Card
 from june_backend.models.finance.category import Category
 from june_backend.models.finance.enums import (
+    INFLOW_TYPES,
     CategoryType,
     SourceType,
     TransactionStatus,
@@ -13,6 +14,7 @@ DOCUMENT_MODELS = [MoneySource, Card, Category, Transaction]
 
 __all__ = [
     "DOCUMENT_MODELS",
+    "INFLOW_TYPES",
     "Card",
     "Category",
     "CategoryType",

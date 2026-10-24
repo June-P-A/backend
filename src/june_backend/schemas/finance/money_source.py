@@ -2,18 +2,19 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from june_backend.models.finance import SourceType
-from june_backend.schemas.common import Money, PatchModel, ResponseModel
+from june_backend.schemas.common import Money, OptionalText, PatchModel, RequestModel, ResponseModel
 
 
-class MoneySourceCreate(BaseModel):
+class MoneySourceCreate(RequestModel):
     name: str = Field(min_length=1, max_length=100)
     source_type: SourceType
-    currency: str = Field(default="LKR", min_length=3, max_length=3)
+    currency: str = Field(default="LKR", pattern=r"^[A-Za-z]{3}$")
     opening_balance: Money = Decimal("0.00")
-    description: str | None = None
+    description: OptionalText = None
+    is_active: bool = True
 
 
 class MoneySourceUpdate(PatchModel):
@@ -23,7 +24,7 @@ class MoneySourceUpdate(PatchModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=100)
     source_type: SourceType | None = None
-    description: str | None = None
+    description: OptionalText = None
     is_active: bool | None = None
 
 

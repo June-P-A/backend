@@ -31,7 +31,11 @@ Layers: `routes` → `controllers` → `services` → `repositories` (only repos
 | `/money-sources` | `POST`, `GET ?is_active=`, `GET/PATCH/DELETE /{id}` |
 | `/cards` | `POST`, `GET ?source_id=&is_active=`, `GET/PATCH/DELETE /{id}` |
 | `/categories` | `POST`, `GET ?category_type=&is_active=`, `GET/PATCH/DELETE /{id}` |
-| `/transactions` | `POST`, `GET ?source_id=&card_id=&category_id=&transaction_type=&status=&date_from=&date_to=&limit=&offset=`, `GET/PATCH/DELETE /{id}` |
+| `/transactions` | `POST`, `GET ?q=&source_id=&card_id=&category_id=&transaction_type=&status=&date_from=&date_to=&limit=&offset=`, `GET/PATCH/DELETE /{id}` |
+| `/transactions/summary` | `GET` with the list filters: completed inflow/outflow/net and counts |
+| `/transactions/export` | `GET` with the list filters: CSV download |
+| `/transactions/monthly` | `GET ?months=6` (1–24): completed inflow/outflow per UTC month, zero-filled |
+| `/transactions/by-category` | `GET ?category_type=expense&date_from=&date_to=`: completed totals per category |
 
 - `DELETE` on sources, cards and categories only marks them inactive; `DELETE` on a transaction removes it.
 - A money source's `current_balance` only changes through `completed` transactions. Creating, editing
@@ -40,7 +44,10 @@ Layers: `routes` → `controllers` → `services` → `repositories` (only repos
 - Income/expense transactions need a matching category type; adjustments take no category and need a
   description. A card must belong to the transaction's money source. Inactive sources, cards and
   categories cannot be used on new transactions.
-- Errors: `404` not found, `409` duplicate category, `422` business-rule or validation failure.
+- Cards can only be linked to bank or e-wallet sources; a source with active cards can't become `cash`.
+- Every error uses one envelope: `{"error": {"code", "message", "fields": [{"field", "message"}] | null}}`.
+  `404 not_found`, `409 conflict`, `422 validation_error` / `business_rule`, `503 service_unavailable`
+  (database problems) and `500 internal_error`. 5xx messages are generic; details are only logged.
 - Amounts are decimals with at most 2 places and are returned as strings.
 
 ## Endpoints

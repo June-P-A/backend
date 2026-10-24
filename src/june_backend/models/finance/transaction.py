@@ -7,10 +7,9 @@ from pydantic import Field, model_validator
 from pymongo import IndexModel
 
 from june_backend.models.finance.base import TimestampedDocument, utc_now
-from june_backend.models.finance.enums import TransactionStatus, TransactionType
+from june_backend.models.finance.enums import INFLOW_TYPES, TransactionStatus, TransactionType
 
 _ADJUSTMENTS = {TransactionType.ADJUSTMENT_IN, TransactionType.ADJUSTMENT_OUT}
-_INFLOWS = {TransactionType.INCOME, TransactionType.ADJUSTMENT_IN}
 
 
 class Transaction(TimestampedDocument):
@@ -33,11 +32,14 @@ class Transaction(TimestampedDocument):
         return self
 
     @property
+    def signed_amount(self) -> Decimal:
+        """The amount with its direction: positive for inflows, negative for outflows."""
+        return self.amount if self.transaction_type in INFLOW_TYPES else -self.amount
+
+    @property
     def balance_effect(self) -> Decimal:
         """Signed change this transaction makes to its source's balance (zero unless completed)."""
-        if self.status != TransactionStatus.COMPLETED:
-            return Decimal("0")
-        return self.amount if self.transaction_type in _INFLOWS else -self.amount
+        return self.signed_amount if self.status == TransactionStatus.COMPLETED else Decimal("0")
 
     class Settings:
         name = "transactions"

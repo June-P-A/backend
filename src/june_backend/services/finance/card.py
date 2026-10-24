@@ -1,6 +1,7 @@
 from uuid import UUID
 
-from june_backend.models.finance import Card
+from june_backend.exceptions import BusinessRuleError
+from june_backend.models.finance import Card, SourceType
 from june_backend.repositories.finance import CardRepository, MoneySourceRepository
 from june_backend.schemas.finance import CardCreate, CardUpdate
 from june_backend.services.finance.base import build, patched, require_usable
@@ -17,7 +18,9 @@ class CardService:
 
     async def create(self, data: CardCreate) -> Card:
         source = await self._sources.get(data.source_id)
-        require_usable(source, "Money source", data.source_id, must_be_active=True)
+        source = require_usable(source, "money source", field="source_id", must_be_active=True)
+        if source.source_type == SourceType.CASH:
+            raise BusinessRuleError("Cards can only be linked to bank or e-wallet sources", field="source_id")
         return await self._cards.add(build(Card, data.model_dump()))
 
     async def search(self, source_id: UUID | None = None, is_active: bool | None = None) -> list[Card]:
