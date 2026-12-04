@@ -12,6 +12,7 @@ from june_backend.db import close_db, connect_db
 from june_backend.exceptions import register_exception_handlers
 from june_backend.mcp_server import SERVER_BUILDERS
 from june_backend.controllers.telegram_chat import TelegramChat
+from june_backend.routes.calendar import router as calendar_router
 from june_backend.routes.chat import router as chat_router
 from june_backend.routes.finance import router as finance_router
 from june_backend.routes.integrations import router as integrations_router
@@ -90,13 +91,19 @@ def read_root():
 
 register_exception_handlers(app)
 
-app.include_router(chat_router, prefix="/api/v1", tags=["chat"])
-app.include_router(finance_router, prefix="/api/v1")
-app.include_router(thread_router, prefix="/api/v1")
-app.include_router(llm_router, prefix="/api/v1")
-app.include_router(note_router, prefix="/api/v1")
-app.include_router(integrations_router, prefix="/api/v1")
-app.include_router(reminder_router, prefix="/api/v1")
+API_PREFIX = "/api/v1"
+
+app.include_router(chat_router, prefix=API_PREFIX, tags=["chat"])
+for router in (
+    finance_router,
+    thread_router,
+    llm_router,
+    note_router,
+    integrations_router,
+    reminder_router,
+    calendar_router,
+):
+    app.include_router(router, prefix=API_PREFIX)
 
 for name, mcp_app in mcp_apps.items():
     app.mount(f"/mcp/{name}", mcp_app)
