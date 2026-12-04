@@ -76,8 +76,10 @@ class ReminderService:
     async def get(self, reminder_id: UUID) -> Reminder:
         return await self._reminders.get_or_raise(reminder_id)
 
-    async def deliver_due(self, send: Callable[[str], Awaitable[None]], now: datetime | None = None) -> int:
-        """Send every reminder that is due. Returns how many were sent.
+    async def deliver_due(
+        self, send: Callable[[str, Reminder], Awaitable[object]], now: datetime | None = None
+    ) -> int:
+        """Send every reminder that is due, as `send(text, reminder)`. Returns how many were sent.
 
         Each one is claimed first (see `claim_due`), so several senders, or a restart in the middle, can't send
         one twice. If sending fails, the claim simply expires and it is tried again, up to a limit. A crash
@@ -90,7 +92,7 @@ class ReminderService:
         while (reminder := await self._reminders.claim_due(now)) is not None:
             late = now - reminder.due_at > LATE_AFTER
             try:
-                await send(f"Reminder (late): {reminder.text}" if late else f"Reminder: {reminder.text}")
+                await send(f"Reminder (late): {reminder.text}" if late else f"Reminder: {reminder.text}", reminder)
             except Exception:
                 logger.warning("Reminder %s was not sent (attempt %d)", reminder.id, reminder.attempts, exc_info=True)
                 continue

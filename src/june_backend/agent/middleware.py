@@ -14,11 +14,13 @@ from langchain.agents.middleware import (
     ToolErrorMiddleware,
     dynamic_prompt,
 )
-from langchain.messages import ToolMessage
+from langchain.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import BaseMessage
 from langgraph.errors import GraphBubbleUp
 
 from june_backend import config
-from june_backend.agent.models import models_for
+from june_backend.agent.models import models_for, runs_locally
+from june_backend.redaction import redact
 from june_backend.models.llm import AgentName
 
 logger = logging.getLogger(__name__)
@@ -82,6 +84,61 @@ def _tool_failed(exc: Exception, request: Any) -> str | None:
 
 def tool_safety() -> list[AgentMiddleware]:
     return [TextToolResults(), ToolErrorMiddleware(_tool_failed)]
+
+
+# How many of the latest messages a hosted model is sent. Older ones stay saved, but aren't sent again.
+HOSTED_HISTORY = 24
+
+
+def _redacted(message: BaseMessage) -> BaseMessage:
+    """A copy of `message` with personal details masked in its text and in any thinking it carries."""
+    content = message.content
+    if isinstance(content, str):
+        content = redact(content)
+    elif isinstance(content, list):
+        content = [
+            {**block, "text": redact(block["text"])}
+            if isinstance(block, dict) and isinstance(block.get("text"), str)
+            else redact(block) if isinstance(block, str) else block
+            for block in content
+        ]
+    update: dict[str, Any] = {"content": content}
+    reasoning = message.additional_kwargs.get("reasoning_content")
+    if isinstance(reasoning, str):
+        update["additional_kwargs"] = {**message.additional_kwargs, "reasoning_content": redact(reasoning)}
+    return message.model_copy(update=update)
+
+
+def _recent(messages: list[BaseMessage], keep: int) -> list[BaseMessage]:
+    """About the last `keep` messages, starting at a user message so no tool result loses its call."""
+    if len(messages) <= keep:
+        return messages
+    start = len(messages) - keep
+    while start < len(messages) and not isinstance(messages[start], HumanMessage):
+        start += 1
+    if start == len(messages):  # no user message in the window: keep from the last one there is
+        start = max((index for index, message in enumerate(messages) if isinstance(message, HumanMessage)), default=0)
+    return messages[start:]
+
+
+class HostedModelPrivacy(AgentMiddleware):
+    """What a hosted model (DeepSeek) is sent: personal details masked, and only the recent conversation.
+
+    It must be the last middleware, so it sees the request exactly as it goes out, with the system prompt
+    (and the pinned notes in it) already filled in. Local models get the request unchanged.
+    """
+
+    async def awrap_model_call(self, request: Any, handler: Callable[[Any], Awaitable[Any]]) -> Any:
+        if runs_locally(request.model):
+            return await handler(request)
+        messages = [_redacted(message) for message in _recent(list(request.messages), HOSTED_HISTORY)]
+        system = _redacted(request.system_message) if request.system_message is not None else None
+        return await handler(request.override(messages=messages, system_message=system))
+
+
+def privacy() -> list[AgentMiddleware]:
+    """Put last in an agent's middleware list (see `HostedModelPrivacy`)."""
+    return [HostedModelPrivacy()]
 
 
 def run_limits(model_calls: int, tool_calls: int) -> list[AgentMiddleware]:

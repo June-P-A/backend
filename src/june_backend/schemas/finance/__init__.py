@@ -1,6 +1,6 @@
-from june_backend.schemas.finance.card import CardCreate, CardResponse, CardUpdate
 from june_backend.schemas.finance.category import CategoryCreate, CategoryResponse, CategoryUpdate
 from june_backend.schemas.finance.money_source import (
+    AccountNumberResponse,
     MoneySourceCreate,
     MoneySourceResponse,
     MoneySourceUpdate,
@@ -18,9 +18,7 @@ from june_backend.schemas.finance.transaction import (
 )
 
 __all__ = [
-    "CardCreate",
-    "CardResponse",
-    "CardUpdate",
+    "AccountNumberResponse",
     "CategoryBreakdownQuery",
     "CategoryCreate",
     "CategoryResponse",

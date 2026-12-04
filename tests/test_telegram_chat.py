@@ -21,9 +21,15 @@ class FakeTelegram:
     def __init__(self, batches=()):
         self.batches = list(batches)
         self.sent, self.edited, self.answered, self.offsets = [], [], [], []
+        self.entities, self.deleted = [], []
 
-    async def send(self, text, buttons=None):
+    async def send(self, text, buttons=None, entities=None):
         self.sent.append((text, buttons))
+        self.entities.append(entities)
+        return [100 + len(self.sent)]
+
+    async def delete(self, message_id):
+        self.deleted.append(message_id)
 
     async def edit(self, message_id, text):
         self.edited.append((message_id, text))
@@ -255,3 +261,184 @@ async def test_buttons_go_under_the_last_message_only(monkeypatch):
     await TelegramService(token="t", chat_id="1").send("x" * 5000, [("Yes", "y")])
     assert len(sent) == 2 and "reply_markup" not in sent[0]
     assert sent[1]["reply_markup"] == {"inline_keyboard": [[{"text": "Yes", "callback_data": "y"}]]}
+
+
+# --- commands that never reach the AI ---------------------------------------------------------------------
+
+from datetime import UTC, datetime, timedelta  # noqa: E402
+from uuid import uuid4  # noqa: E402
+
+from june_backend.models.reminder import Repeat  # noqa: E402
+from june_backend.models.telegram_state import TelegramState  # noqa: E402
+from june_backend.schemas.finance import AccountNumberResponse  # noqa: E402
+
+SOURCE_ID = uuid4()
+
+
+class MemoryStore:
+    def __init__(self):
+        self.state = TelegramState()
+
+    async def load(self):
+        return self.state.model_copy(deep=True)
+
+    async def save(self, state):
+        self.state = state
+
+
+def a_source(**fields):
+    base = dict(
+        id=SOURCE_ID, name="Savings", source_type="bank", bank_name="Commercial Bank", has_account_number=True,
+        account_number_masked="•••• 9012",
+    )
+    return SimpleNamespace(**{**base, **fields})
+
+
+@pytest.fixture
+def bank(monkeypatch):
+    async def list_money_sources(is_active):
+        return [a_source(), a_source(id=uuid4(), name="Cash", source_type="cash", has_account_number=False)]
+
+    async def get_money_source(source_id):
+        return a_source()
+
+    async def reveal_account_number(source_id):
+        return AccountNumberResponse(account_number="123456789012")
+
+    for name, fake in [("list_money_sources", list_money_sources), ("get_money_source", get_money_source),
+                       ("reveal_account_number", reveal_account_number)]:
+        monkeypatch.setattr(telegram_chat.accounts, name, fake)
+
+
+@pytest.fixture
+def no_waiting(monkeypatch):
+    async def instant(seconds):  # deletions happen at once in tests
+        return None
+
+    monkeypatch.setattr(telegram_chat.asyncio, "sleep", instant)
+
+
+async def test_new_starts_another_conversation_and_remembers_it():
+    telegram, run, store = FakeTelegram(), FakeRun(), MemoryStore()
+    chat = TelegramChat(telegram, run, store)
+    await chat.handle(text_from(OWNER, "hello"))
+    await chat.handle(text_from(OWNER, "/new"))
+    await chat.handle(text_from(OWNER, "hello again"))
+    first, second = run.calls[0][0], run.calls[1][0]
+    assert first != second and second.startswith(first) and store.state.thread_id == second
+
+
+async def test_a_conversation_from_an_earlier_day_is_not_continued():
+    telegram, run = FakeTelegram(), FakeRun()
+    chat = TelegramChat(telegram, run, MemoryStore())
+    chat._thread = "telegram-20200101-101010"
+    await chat.handle(text_from(OWNER, "hi"))
+    assert run.calls[0][0] == telegram_chat.thread_id()
+
+
+async def test_note_saves_word_for_word_without_the_ai(monkeypatch):
+    saved = []
+
+    async def create_note(data):
+        saved.append(data)
+
+    monkeypatch.setattr(telegram_chat.notes, "create_note", create_note)
+    telegram, run = FakeTelegram(), FakeRun()
+    chat = TelegramChat(telegram, run, MemoryStore())
+    await chat.handle(text_from(OWNER, "/note wifi password: hunter2"))
+    await chat.handle(text_from(OWNER, "/pin locker 4821"))
+    assert run.calls == []
+    assert [(note.content, note.pinned) for note in saved] == [("wifi password: hunter2", False), ("locker 4821", True)]
+
+
+async def test_account_lists_masked_and_sends_the_number_as_a_spoiler_that_is_deleted(bank, no_waiting):
+    telegram, store = FakeTelegram(), MemoryStore()
+    chat = TelegramChat(telegram, FakeRun(), store)
+    await chat.handle(text_from(OWNER, "/account"))
+    listing = telegram.sent[0][0]
+    assert "Savings" in listing and "•••• 9012" in listing and "123456789012" not in listing and "Cash" not in listing
+
+    await chat.handle(text_from(OWNER, "/account savings"))
+    text, entities = telegram.sent[1][0], telegram.entities[1]
+    assert "1234 5678 9012" in text
+    (spoiler,) = entities
+    assert spoiler["type"] == "spoiler" and text[spoiler["offset"] : spoiler["offset"] + spoiler["length"]] == "1234 5678 9012"
+    await asyncio.gather(*chat._deletions)
+    assert telegram.deleted == [102] and store.state.pending_deletions == []
+
+
+async def test_an_account_placeholder_in_a_reply_is_masked_and_the_number_sent_apart(bank, no_waiting):
+    reply = f"Your Savings account number is {{{{account_number:{SOURCE_ID}}}}}."
+    telegram = FakeTelegram()
+    chat = TelegramChat(telegram, FakeRun(Outcome(reply, [], [])), MemoryStore())
+    await chat.handle(text_from(OWNER, "what's my account number?"))
+    assert telegram.sent[0][0] == "Your Savings account number is •••• 9012."
+    assert "1234 5678 9012" in telegram.sent[1][0] and telegram.entities[1][0]["type"] == "spoiler"
+
+
+async def test_restarting_finishes_deletions_that_were_due(no_waiting):
+    telegram, store = FakeTelegram(), MemoryStore()
+    store.state.pending_deletions = [
+        telegram_chat.PendingDeletion(message_id=55, delete_at=datetime.now(UTC) - timedelta(seconds=1))
+    ]
+    chat = TelegramChat(telegram, FakeRun(), store)
+    await chat._restore()
+    await asyncio.gather(*chat._deletions)
+    assert telegram.deleted == [55] and store.state.pending_deletions == []
+
+
+def a_reminder(**fields):
+    base = dict(id=uuid4(), text="Pay the bill", repeat=None, due_at=datetime.now(UTC), due_local="Friday 09:00")
+    return SimpleNamespace(**{**base, **fields})
+
+
+async def test_a_delivered_reminder_can_ring_again_later(monkeypatch):
+    reminder, created = a_reminder(), []
+
+    async def get_reminder(reminder_id):
+        return reminder
+
+    async def create_reminder(data):
+        created.append(data)
+        return SimpleNamespace(due_local="Friday 09:10")
+
+    monkeypatch.setattr(telegram_chat.reminders, "get_reminder", get_reminder)
+    monkeypatch.setattr(telegram_chat.reminders, "create_reminder", create_reminder)
+    telegram, run = FakeTelegram(), FakeRun()
+    await TelegramChat(telegram, run, MemoryStore()).handle(press(f"r:{reminder.id}:a10", text="Reminder: Pay the bill"))
+    assert run.calls == [] and created[0].text == "Pay the bill"
+    assert "again Friday 09:10" in telegram.edited[0][1]
+
+
+async def test_done_on_a_repeating_reminder_keeps_the_next_one(monkeypatch):
+    reminder = a_reminder(repeat=Repeat.WEEKLY)
+
+    async def get_reminder(reminder_id):
+        return reminder
+
+    monkeypatch.setattr(telegram_chat.reminders, "get_reminder", get_reminder)
+    telegram = FakeTelegram()
+    await TelegramChat(telegram, FakeRun(), MemoryStore()).handle(press(f"r:{reminder.id}:d"))
+    assert telegram.edited[0][1].endswith("✅ Done. The next one still comes.")
+
+
+async def test_reminders_lists_upcoming_with_snooze_and_cancel(monkeypatch):
+    upcoming = [a_reminder(text="Later", due_at=datetime.now(UTC) + timedelta(days=2)), a_reminder(text="Soon", repeat=Repeat.DAILY)]
+
+    async def list_reminders(status, limit):
+        return upcoming
+
+    monkeypatch.setattr(telegram_chat.reminders, "list_reminders", list_reminders)
+    telegram = FakeTelegram()
+    await TelegramChat(telegram, FakeRun(), MemoryStore()).handle(text_from(OWNER, "/reminders"))
+    (first, buttons), (second, _) = telegram.sent
+    assert first.startswith("⏰ Soon") and "every day" in first and second.startswith("⏰ Later")
+    assert [data.rsplit(":", 1)[1] for _, data in buttons] == ["s60", "x"]
+
+
+async def test_approval_arguments_are_masked_in_telegram():
+    data = {"interruptId": "q9", "kind": "action", "tool": "save_note", "args": {"content": "card 4111 1111 1111 1111"}, "decisions": []}
+    telegram = FakeTelegram()
+    chat = TelegramChat(telegram, FakeRun(Outcome("", [], [{"type": "data-approval", "id": "q9", "data": data}])), MemoryStore())
+    await chat.handle(text_from(OWNER, "keep it"))
+    assert "4111" not in telegram.sent[0][0] and "[card number removed]" in telegram.sent[0][0]

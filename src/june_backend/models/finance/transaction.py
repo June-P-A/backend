@@ -16,7 +16,6 @@ class Transaction(TimestampedDocument):
     """A financial event on a money source. `amount` is always positive; the type sets direction."""
 
     source_id: UUID
-    card_id: UUID | None = None
     category_id: UUID | None = None
     title: str = Field(min_length=1, max_length=150)
     description: str | None = None
@@ -46,5 +45,4 @@ class Transaction(TimestampedDocument):
         indexes = [
             IndexModel([("source_id", 1), ("transaction_date", -1)]),
             IndexModel([("category_id", 1)]),
-            IndexModel([("card_id", 1)]),
         ]

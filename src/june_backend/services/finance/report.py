@@ -8,7 +8,6 @@ from typing import Any
 from june_backend.models.finance import CategoryType, TransactionType
 from june_backend.models.base import utc_now
 from june_backend.repositories.finance import (
-    CardRepository,
     CategoryRepository,
     MoneySourceRepository,
     TransactionRepository,
@@ -25,7 +24,7 @@ _TYPE_FOR_CATEGORY = {
     CategoryType.INCOME: TransactionType.INCOME,
     CategoryType.EXPENSE: TransactionType.EXPENSE,
 }
-_CSV_HEADER = ["date", "title", "description", "source", "card", "category", "type", "status", "amount"]
+_CSV_HEADER = ["date", "title", "description", "source", "category", "type", "status", "amount"]
 # Spreadsheet apps run cells starting with these as formulas.
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
@@ -58,12 +57,10 @@ class ReportService:
         self,
         transactions: TransactionRepository | None = None,
         sources: MoneySourceRepository | None = None,
-        cards: CardRepository | None = None,
         categories: CategoryRepository | None = None,
     ) -> None:
         self._transactions = transactions or TransactionRepository()
         self._sources = sources or MoneySourceRepository()
-        self._cards = cards or CardRepository()
         self._categories = categories or CategoryRepository()
 
     async def summary(self, query: TransactionQuery) -> TransactionSummary:
@@ -102,7 +99,6 @@ class ReportService:
     async def export_csv(self, query: TransactionQuery) -> AsyncIterator[str]:
         """Stream matching transactions as CSV rows, with ids resolved to readable names."""
         sources = {source.id: source.name for source in await self._sources.search()}
-        cards = {card.id: card.card_name for card in await self._cards.search()}
         categories = {category.id: category.name for category in await self._categories.search()}
 
         yield _csv_line(_CSV_HEADER)
@@ -113,7 +109,6 @@ class ReportService:
                     _safe_cell(record.title),
                     _safe_cell(record.description),
                     _safe_cell(sources.get(record.source_id)),
-                    _safe_cell(cards.get(record.card_id) if record.card_id else None),
                     _safe_cell(categories.get(record.category_id) if record.category_id else None),
                     record.transaction_type.value,
                     record.status.value,

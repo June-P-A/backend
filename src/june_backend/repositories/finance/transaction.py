@@ -109,8 +109,6 @@ class TransactionRepository(BaseRepository[Transaction]):
             conditions.append({"$or": [{"title": pattern}, {"description": pattern}]})
         if query.source_id is not None:
             conditions.append(Transaction.source_id == query.source_id)
-        if query.card_id is not None:
-            conditions.append(Transaction.card_id == query.card_id)
         if query.category_id is not None:
             conditions.append(Transaction.category_id == query.category_id)
         if query.transaction_type is not None:

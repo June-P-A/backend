@@ -86,7 +86,12 @@ class AgentTraceHandler(AsyncCallbackHandler):
         self._started[run_id] = time.perf_counter()
         messages = inputs.get("messages", []) if isinstance(inputs, dict) else []
         prompt = next((m for m in reversed(messages) if getattr(m, "type", "") == "human"), None)
-        self._log("USER", _clip(_message_text(prompt)) if prompt else "(no user message)")
+        if prompt is None:
+            self._log("USER", "(no user message)")
+        elif self._full:
+            self._log("USER", _clip(_message_text(prompt)))
+        else:  # what the user wrote is personal; a summary only says how long it was
+            self._log("USER", f"{len(_message_text(prompt))} chars")
 
     async def on_chain_end(self, outputs: Any, *, run_id: UUID, **kwargs: Any) -> None:
         if run_id != self._root:

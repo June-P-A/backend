@@ -19,7 +19,6 @@ from june_backend.schemas.common import (
 
 class TransactionCreate(RequestModel):
     source_id: UUID
-    card_id: UUID | None = None
     category_id: UUID | None = None
     title: str = Field(min_length=1, max_length=150)
     description: OptionalText = None
@@ -30,10 +29,9 @@ class TransactionCreate(RequestModel):
 
 
 class TransactionUpdate(PatchModel):
-    nullable_fields = frozenset({"card_id", "category_id", "description"})
+    nullable_fields = frozenset({"category_id", "description"})
 
     source_id: UUID | None = None
-    card_id: UUID | None = None
     category_id: UUID | None = None
     title: str | None = Field(default=None, min_length=1, max_length=150)
     description: OptionalText = None
@@ -48,7 +46,6 @@ class TransactionQuery(DateRangeQuery):
 
     q: str | None = Field(default=None, max_length=100)
     source_id: UUID | None = None
-    card_id: UUID | None = None
     category_id: UUID | None = None
     transaction_type: TransactionType | None = None
     status: TransactionStatus | None = None
@@ -68,7 +65,6 @@ class CategoryBreakdownQuery(DateRangeQuery):
 class TransactionResponse(ResponseModel):
     id: UUID
     source_id: UUID
-    card_id: UUID | None
     category_id: UUID | None
     title: str
     description: str | None

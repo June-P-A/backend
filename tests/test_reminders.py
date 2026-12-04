@@ -85,7 +85,7 @@ class Outbox:
         self.sent = []
         self._fail = fail_times
 
-    async def send(self, text):
+    async def send(self, text, reminder=None):
         if self._fail:
             self._fail -= 1
             raise RuntimeError("Telegram could not be reached")

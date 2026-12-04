@@ -4,6 +4,9 @@ from pydantic import BaseModel, Field, model_validator
 
 from june_backend.schemas.thread import ThreadId
 
+MAX_MESSAGE_CHARS = 8000
+MAX_PARTS = 20
+
 
 class UIMessage(BaseModel):
     """A Vercel AI SDK `UIMessage`; `parts` keep the SDK's own shapes."""
@@ -42,6 +45,9 @@ class UIChatRequest(BaseModel):
             raise ValueError("Send either a message or answers to approvals")
         if self.message and (self.message.role != "user" or not self.message.text.strip()):
             raise ValueError("Send a user message with some text")
+        # Only what the user sends is limited; saved assistant messages can be longer.
+        if self.message and (len(self.message.text) > MAX_MESSAGE_CHARS or len(self.message.parts) > MAX_PARTS):
+            raise ValueError(f"A message can be at most {MAX_MESSAGE_CHARS} characters")
         if self.resume is not None and not self.resume:
             raise ValueError("Send at least one answer")
         return self

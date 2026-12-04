@@ -14,7 +14,7 @@ from langchain_core.tools import tool
 from june_backend.agent.deepseek import deepseek_model
 from june_backend.crypto import decrypt
 from june_backend.models.llm import AgentName, LLMModel, Provider
-from june_backend.schemas.llm import LLMModelTestResult
+from june_backend.schemas.llm import LLMModelTestResult, is_local
 from june_backend.services.llm import llm_service
 
 # A local model can take a while to load the first time it is used.
@@ -22,6 +22,8 @@ _TEST_TIMEOUT_SECONDS = 120
 
 # Built models by id, with the `updated_at` they were built from, so an edit replaces them.
 _built: dict[UUID, tuple[datetime, BaseChatModel]] = {}
+# Built models that run on this computer, by `id()`. Everything else is hosted, so what it is sent is redacted.
+_local: set[int] = set()
 
 
 def build_chat_model(llm: LLMModel) -> BaseChatModel:
@@ -51,7 +53,14 @@ def _built_model(llm: LLMModel) -> BaseChatModel:
     cached = _built.get(llm.id)
     if cached is None or cached[0] != llm.updated_at:
         cached = _built[llm.id] = (llm.updated_at, build_chat_model(llm))
+        if is_local(llm):
+            _local.add(id(cached[1]))
     return cached[1]
+
+
+def runs_locally(model: BaseChatModel) -> bool:
+    """Whether `model` runs on this computer. Unknown models count as hosted, so they get redacted text."""
+    return id(model) in _local
 
 
 async def models_for(agent: AgentName) -> tuple[BaseChatModel, BaseChatModel | None]:

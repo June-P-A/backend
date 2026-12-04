@@ -21,7 +21,6 @@ def register(kit: Toolkit) -> None:
     async def get_summary(
         q: Annotated[str | None, Field(max_length=100, description="Text to look for in the title or description")] = None,
         source_id: UUID | None = None,
-        card_id: UUID | None = None,
         category_id: UUID | None = None,
         transaction_type: TransactionType | None = None,
         status: TransactionStatus | None = None,
@@ -32,7 +31,6 @@ def register(kit: Toolkit) -> None:
         query = TransactionQuery(
             q=q,
             source_id=source_id,
-            card_id=card_id,
             category_id=category_id,
             transaction_type=transaction_type,
             status=status,

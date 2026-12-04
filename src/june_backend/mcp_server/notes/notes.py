@@ -2,13 +2,27 @@ from typing import Annotated
 from uuid import UUID
 
 from fastmcp import Context
+from fastmcp.exceptions import ToolError
 from pydantic import Field
 
+from june_backend.redaction import has_secret
 from june_backend.controllers import note as controller
 from june_backend.mcp_server.core.args import changes
 from june_backend.mcp_server.core.confirm import confirm_destructive
 from june_backend.mcp_server.core.toolkit import Toolkit
 from june_backend.schemas.note import Content, NoteCreate, NoteResponse, NoteUpdate, Tags
+
+_SECRET_REFUSED = (
+    "That looks like a password, card number, NIC or other secret, so it can't be kept through chat. "
+    "The user can save it privately with /note in Telegram or on the Notes page in the June app."
+)
+
+
+def _no_secrets(content: str | None) -> None:
+    """Secrets never go through the AI: redaction hides them from it anyway, and this keeps them out of notes."""
+    if content and has_secret(content):
+        raise ToolError(_SECRET_REFUSED)
+
 
 NoteId = Annotated[UUID, Field(description="Id of the note, from list_notes or search_notes")]
 
@@ -32,6 +46,7 @@ def register(kit: Toolkit) -> None:
     @kit.write
     async def save_note(content: Content, tags: Tags | None = None, pinned: bool = False) -> NoteResponse:
         """Save something the user asked to be remembered. Saving the same text again changes nothing."""
+        _no_secrets(content)
         return await controller.create_note(NoteCreate(content=content, tags=tags or [], pinned=pinned))
 
     @kit.write
@@ -39,6 +54,7 @@ def register(kit: Toolkit) -> None:
         note_id: NoteId, content: Content | None = None, tags: Tags | None = None, pinned: bool | None = None
     ) -> NoteResponse:
         """Change a note's text or tags, or pin it (pinned notes are always in front of the assistant)."""
+        _no_secrets(content)
         data = NoteUpdate(**changes(content=content, tags=tags, pinned=pinned))
         return await controller.update_note(note_id, data)
 

@@ -6,9 +6,12 @@ agent's does, DeepSeek requires each earlier assistant message to send its `reas
 """
 
 from typing import Any
+from urllib.parse import urlparse
 
 from langchain_core.messages import AIMessage
 from langchain_deepseek import ChatDeepSeek
+
+from june_backend.exceptions import BusinessRuleError
 
 API_BASE = "https://api.deepseek.com"
 
@@ -35,4 +38,7 @@ def deepseek_model(model_name: str, *, thinking: bool, api_key: str | None, base
     }
     if api_key:
         options["api_key"] = api_key
+    elif urlparse(options["api_base"]).hostname != urlparse(API_BASE).hostname:
+        # DEEPSEEK_API_KEY from the environment is only ever sent to DeepSeek itself.
+        raise BusinessRuleError("Save an API key for this model: the one in .env is only sent to api.deepseek.com.")
     return DeepSeekChat(**options)

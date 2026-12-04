@@ -46,11 +46,16 @@ class LLMService:
     async def update(self, model_id: UUID, data: LLMModelUpdate) -> LLMModel:
         model = await self._models.get_or_raise(model_id)
         changes = data.model_dump(exclude_unset=True, exclude={"api_key"})
+        moved = "base_url" in changes and changes["base_url"] != model.base_url
         for name, value in changes.items():
             setattr(model, name, value)
         if "api_key" in data.model_fields_set:
             key = data.api_key.get_secret_value() if data.api_key is not None else None
             model.encrypted_api_key = encrypt(key) if key else None
+        elif moved:
+            # The saved key belongs to the old server. Sending it to a new address could hand it to anyone,
+            # so it has to be entered again.
+            model.encrypted_api_key = None
         _check_connection(model)
         if _RETEST & data.model_fields_set:
             model.supports_tools = None

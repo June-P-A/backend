@@ -57,14 +57,30 @@ class TelegramService:
             raise RuntimeError(f"Telegram refused {method} ({response.status_code})")
         return response.json().get("result")
 
-    async def send(self, text: str, buttons: list[Button] | None = None) -> None:
-        """Send `text` to the chat, in as many messages as it takes. `buttons` go under the last one."""
+    async def send(
+        self, text: str, buttons: list[Button] | None = None, entities: list[dict[str, Any]] | None = None
+    ) -> list[int]:
+        """Send `text` to the chat, in as many messages as it takes, and return their ids.
+
+        `buttons` go under the last message. `entities` (e.g. a spoiler) are only for text short enough to be
+        one message; their offsets count UTF-16 code units, as Telegram does.
+        """
         parts = pieces(text) or ["(empty)"]
+        ids = []
         for index, part in enumerate(parts):
             payload: dict[str, Any] = {"chat_id": self._chat_id, "text": part}
             if buttons and index == len(parts) - 1:
                 payload["reply_markup"] = {"inline_keyboard": [[{"text": label, "callback_data": data} for label, data in buttons]]}
-            await self._call("sendMessage", payload)
+            if entities and len(parts) == 1:
+                payload["entities"] = entities
+            result = await self._call("sendMessage", payload)
+            if isinstance(result, dict) and "message_id" in result:
+                ids.append(result["message_id"])
+        return ids
+
+    async def delete(self, message_id: int) -> None:
+        """Remove a message from the chat (bots can delete their own messages for up to 48 hours)."""
+        await self._call("deleteMessage", {"chat_id": self._chat_id, "message_id": message_id})
 
     async def edit(self, message_id: int, text: str) -> None:
         """Replace a message's text and take its buttons away."""

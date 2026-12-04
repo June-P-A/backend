@@ -5,7 +5,7 @@ from langchain.agents import create_agent
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
-from june_backend.agent.middleware import AgentModelMiddleware, instructions, run_limits
+from june_backend.agent.middleware import AgentModelMiddleware, instructions, privacy, run_limits
 from june_backend.agent.models import NO_MODEL
 from june_backend.controllers.note import list_notes
 from june_backend.models.llm import AgentName
@@ -34,6 +34,7 @@ def build_coordinator(ask_tools: Sequence[BaseTool], checkpointer: BaseCheckpoin
             AgentModelMiddleware(AgentName.COORDINATOR),
             instructions("coordinator", pinned_notes),
             *run_limits(model_calls=10, tool_calls=6),
+            *privacy(),  # last: it sees exactly what is sent
         ],
         checkpointer=checkpointer,
         name="coordinator",

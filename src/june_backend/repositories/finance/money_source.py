@@ -32,6 +32,11 @@ class MoneySourceRepository(BaseRepository[MoneySource]):
                     MoneySource.source_type: source.source_type,
                     MoneySource.description: source.description,
                     MoneySource.is_active: source.is_active,
+                    MoneySource.bank_name: source.bank_name,
+                    MoneySource.branch: source.branch,
+                    MoneySource.account_holder: source.account_holder,
+                    MoneySource.encrypted_account_number: source.encrypted_account_number,
+                    MoneySource.account_last4: source.account_last4,
                     MoneySource.updated_at: utc_now(),
                 }
             )

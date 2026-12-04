@@ -1,6 +1,11 @@
 from uuid import UUID
 
-from june_backend.schemas.finance import MoneySourceCreate, MoneySourceResponse, MoneySourceUpdate
+from june_backend.schemas.finance import (
+    AccountNumberResponse,
+    MoneySourceCreate,
+    MoneySourceResponse,
+    MoneySourceUpdate,
+)
 from june_backend.services.finance import money_source_service
 
 
@@ -23,3 +28,8 @@ async def update_money_source(source_id: UUID, data: MoneySourceUpdate) -> Money
 
 async def deactivate_money_source(source_id: UUID) -> None:
     await money_source_service.deactivate(source_id)
+
+
+async def reveal_account_number(source_id: UUID) -> AccountNumberResponse:
+    """The full account number, for the user's own screen. Never give this to the AI."""
+    return AccountNumberResponse(account_number=await money_source_service.account_number(source_id))

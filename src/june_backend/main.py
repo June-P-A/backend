@@ -3,7 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastmcp.utilities.lifespan import combine_lifespans
 
 from june_backend import config
@@ -20,6 +20,7 @@ from june_backend.routes.llm import router as llm_router
 from june_backend.routes.note import router as note_router
 from june_backend.routes.reminder import router as reminder_router
 from june_backend.routes.thread import router as thread_router
+from june_backend.security import BodySizeLimitMiddleware, ServiceKeyMiddleware, check_service_key
 from june_backend.services.reminder import reminder_service
 from june_backend.services.reminder_delivery import deliver_reminders
 from june_backend.services.telegram import telegram_service
@@ -69,25 +70,31 @@ def _mcp_apps() -> dict:
 
 mcp_apps = _mcp_apps()
 
+check_service_key(config.SERVICE_KEY, production=config.PRODUCTION)
+
 app = FastAPI(
     title="June AI Backend",
     description="Backend for June AI",
     version="0.1.0",
     lifespan=combine_lifespans(lifespan, *(mcp_app.lifespan for mcp_app in mcp_apps.values())),
+    # The API description would show an attacker every route; in production it isn't served at all.
+    docs_url=None if config.PRODUCTION else "/docs",
+    redoc_url=None if config.PRODUCTION else "/redoc",
+    openapi_url=None if config.PRODUCTION else "/openapi.json",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=config.CORS_ORIGINS,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["x-vercel-ai-ui-message-stream"],
-)
+# Added last = runs first: oversized requests are refused before anything else reads them. Browsers never call
+# this backend (the web app does, from its server), so there is no CORS.
+app.add_middleware(ServiceKeyMiddleware, key=config.SERVICE_KEY)
+app.add_middleware(BodySizeLimitMiddleware, limit=config.MAX_BODY_BYTES)
+if config.PRODUCTION:
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=config.ALLOWED_HOSTS)
 
 
-@app.get("/")
-def read_root():
-    return {"Hello": "World"}
+@app.get("/health")
+def health() -> dict[str, bool]:
+    """For uptime checks. Says nothing else, and needs no key."""
+    return {"ok": True}
 
 register_exception_handlers(app)
 

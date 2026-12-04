@@ -8,7 +8,6 @@ from june_backend.db import transaction
 from june_backend.exceptions import BusinessRuleError
 from june_backend.models.finance import CategoryType, Transaction, TransactionType
 from june_backend.repositories.finance import (
-    CardRepository,
     CategoryRepository,
     MoneySourceRepository,
     TransactionRepository,
@@ -34,12 +33,10 @@ class TransactionService:
         self,
         transactions: TransactionRepository | None = None,
         sources: MoneySourceRepository | None = None,
-        cards: CardRepository | None = None,
         categories: CategoryRepository | None = None,
     ) -> None:
         self._transactions = transactions or TransactionRepository()
         self._sources = sources or MoneySourceRepository()
-        self._cards = cards or CardRepository()
         self._categories = categories or CategoryRepository()
 
     async def create(self, data: TransactionCreate) -> Transaction:
@@ -86,7 +83,7 @@ class TransactionService:
     async def _check_references(
         self, record: Transaction, previous: Transaction | None, db_session: AsyncClientSession
     ) -> None:
-        """Validate the source, card and category a transaction points at.
+        """Validate the source and category a transaction points at.
 
         References must exist and agree with each other. They must also be active, but only when
         they are new or changed, so old transactions stay editable after something is deactivated.
@@ -98,19 +95,6 @@ class TransactionService:
             field="source_id",
             must_be_active=previous is None or previous.source_id != record.source_id,
         )
-
-        if record.card_id is not None:
-            card = await self._cards.get(record.card_id, db_session)
-            card = require_usable(
-                card,
-                "card",
-                field="card_id",
-                must_be_active=previous is None or previous.card_id != record.card_id,
-            )
-            if card.source_id != record.source_id:
-                raise BusinessRuleError(
-                    "The card does not belong to the selected money source", field="card_id"
-                )
 
         if record.category_id is not None:
             expected_type = _CATEGORY_FOR_TYPE.get(record.transaction_type)

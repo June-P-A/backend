@@ -4,7 +4,7 @@ from typing import Any
 from langchain.agents import create_agent
 from langchain_core.tools import BaseTool
 
-from june_backend.agent.middleware import AgentModelMiddleware, instructions, run_limits, tool_safety
+from june_backend.agent.middleware import AgentModelMiddleware, instructions, privacy, run_limits, tool_safety
 from june_backend.agent.models import NO_MODEL
 from june_backend.agent.tools import approvals, ask_agent
 from june_backend.models.llm import AgentName
@@ -32,6 +32,7 @@ def build_task_agent(tools: Sequence[BaseTool]) -> Any:
             *approvals(tools),  # before tool_safety, so it wraps it
             *tool_safety(),
             *run_limits(model_calls=10, tool_calls=10),
+            *privacy(),  # last: it sees exactly what is sent
         ],
         name="task",
     )

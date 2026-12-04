@@ -3,6 +3,7 @@ from june_backend.models.google_credential import GoogleCredential
 from june_backend.models.llm import AgentModel, LLMModel
 from june_backend.models.note import Note
 from june_backend.models.reminder import Reminder
+from june_backend.models.telegram_state import TelegramState
 from june_backend.models.thread import Thread
 
-DOCUMENT_MODELS = [*FINANCE_MODELS, Thread, LLMModel, AgentModel, Note, Reminder, GoogleCredential]
+DOCUMENT_MODELS = [*FINANCE_MODELS, Thread, LLMModel, AgentModel, Note, Reminder, GoogleCredential, TelegramState]

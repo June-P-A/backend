@@ -8,9 +8,15 @@ from june_backend.controllers.finance.money_source import (
     deactivate_money_source,
     get_money_source,
     list_money_sources,
+    reveal_account_number,
     update_money_source,
 )
-from june_backend.schemas.finance import MoneySourceCreate, MoneySourceResponse, MoneySourceUpdate
+from june_backend.schemas.finance import (
+    AccountNumberResponse,
+    MoneySourceCreate,
+    MoneySourceResponse,
+    MoneySourceUpdate,
+)
 
 router = APIRouter(prefix="/money-sources", tags=["money-sources"])
 
@@ -28,6 +34,12 @@ async def list_all(is_active: Annotated[bool | None, Query()] = None) -> list[Mo
 @router.get("/{source_id}", response_model=MoneySourceResponse)
 async def get_one(source_id: UUID) -> MoneySourceResponse:
     return await get_money_source(source_id)
+
+
+@router.get("/{source_id}/account-number", response_model=AccountNumberResponse)
+async def account_number(source_id: UUID) -> AccountNumberResponse:
+    """The full account number. The only place it is ever returned; everything else shows "•••• 1234"."""
+    return await reveal_account_number(source_id)
 
 
 @router.patch("/{source_id}", response_model=MoneySourceResponse)

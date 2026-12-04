@@ -10,19 +10,19 @@ cp .env.example .env          # optional, see below
 uv run fastapi dev            # http://127.0.0.1:8000  (docs at /docs)
 ```
 
-## Keep it on this computer
+## Who can use it
 
-The API has **no login**, and it can now read and change your finances, notes and calendar. Only run it as
-`uv run fastapi dev`, which listens on `127.0.0.1` (this computer only). **Don't** use `fastapi run` (it listens on
-`0.0.0.0`, i.e. your whole network) or `--host 0.0.0.0` until a login is added. Browsers may only call it from the
-origins in `CORS_ORIGINS`.
+Only June's web app. Every `/api/*` request needs the `X-June-Service-Key` header with `JUNE_SERVICE_KEY`; the web
+app (which has the login) adds it from its server, and browsers never call this backend. Without a key set the API
+only answers this computer, and with `JUNE_ENV=production` it won't start without one. See [SECURITY.md](SECURITY.md)
+before deploying.
 
 ## Agents
 
 | Agent | Does | Tools from | Asks you first |
 |---|---|---|---|
 | Coordinator | Talks to you, answers simple things itself, hands the rest on | the others (as `ask_*` tools) | |
-| Money Manager | Accounts, cards, categories, transactions, reports | `finance` | changes and deletions |
+| Money Manager | Accounts (with bank details), categories, transactions, reports | `finance` | changes and deletions |
 | Memorizer | Notes you ask it to keep, reminders to your Telegram | `notes` | changing a note; deleting a note, cancelling a reminder |
 | Task Manager | Events in your Google Calendar | `calendar` | adding or changing an event; deleting one |
 | Dynamic helper | A one-off helper the Coordinator describes for a job that crosses areas | any of the above, chosen by name | every write, no exceptions |
@@ -38,7 +38,9 @@ call other agents, and stops after 8 model calls and 10 tool calls.
 | `JUNE_REASONING` | `true` | Whether that first model streams its thinking |
 | `OLLAMA_BASE_URL` | Ollama default | Address for that first model, only if Ollama is not on `localhost:11434` |
 | `JUNE_TOKEN_KEY` | none | Encrypts the API keys saved for hosted models. Needed only to save a key. Make one: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Lose it and saved keys must be entered again |
-| `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Browser origins allowed to call the API |
+| `JUNE_SERVICE_KEY` | — | Shared with the web app; required on every API request (≥ 32 characters) |
+| `JUNE_ENV` | `development` | `production` requires the key, hides `/docs`, turns tracing off by default |
+| `JUNE_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names answered in production |
 | `MONGODB_URI` | none (required) | MongoDB Atlas connection string; also read from `atlas-credentials.env` |
 | `MONGODB_DB` | `june_ai` | Database for money-management data |
 | `JUNE_AGENT_TRACE` | `summary` | Log each agent run: `off` (errors only), `summary`, or `full` (see below) |
@@ -57,23 +59,22 @@ Layers: `routes` → `controllers` → `services` → `repositories` (only repos
 
 | Resource | Endpoints |
 |---|---|
-| `/money-sources` | `POST`, `GET ?is_active=`, `GET/PATCH/DELETE /{id}` |
-| `/cards` | `POST`, `GET ?source_id=&is_active=`, `GET/PATCH/DELETE /{id}` |
+| `/money-sources` | `POST`, `GET ?is_active=`, `GET/PATCH/DELETE /{id}`, `GET /{id}/account-number` (the only place the full number is returned) |
 | `/categories` | `POST`, `GET ?category_type=&is_active=`, `GET/PATCH/DELETE /{id}` |
-| `/transactions` | `POST`, `GET ?q=&source_id=&card_id=&category_id=&transaction_type=&status=&date_from=&date_to=&limit=&offset=`, `GET/PATCH/DELETE /{id}` |
+| `/transactions` | `POST`, `GET ?q=&source_id=&category_id=&transaction_type=&status=&date_from=&date_to=&limit=&offset=`, `GET/PATCH/DELETE /{id}` |
 | `/transactions/summary` | `GET` with the list filters: completed inflow/outflow/net and counts |
 | `/transactions/export` | `GET` with the list filters: CSV download |
 | `/transactions/monthly` | `GET ?months=6` (1–24): completed inflow/outflow per UTC month, zero-filled |
 | `/transactions/by-category` | `GET ?category_type=expense&date_from=&date_to=`: completed totals per category |
 
-- `DELETE` on sources, cards and categories only marks them inactive; `DELETE` on a transaction removes it.
+- `DELETE` on sources and categories only marks them inactive; `DELETE` on a transaction removes it.
 - A money source's `current_balance` only changes through `completed` transactions. Creating, editing
   (including completing or cancelling) and deleting a transaction update the balance in the same
   database transaction. Balances may go negative.
 - Income/expense transactions need a matching category type; adjustments take no category and need a
-  description. A card must belong to the transaction's money source. Inactive sources, cards and
-  categories cannot be used on new transactions.
-- Cards can only be linked to bank or e-wallet sources; a source with active cards can't become `cash`.
+  description. Inactive sources and categories cannot be used on new transactions.
+- Bank and e-wallet sources can hold a bank name, branch, account holder and account number. The number is
+  encrypted with `JUNE_TOKEN_KEY`; responses (and the AI's tools) only show `•••• 1234`. June keeps no card details.
 - Every error uses one envelope: `{"error": {"code", "message", "fields": [{"field", "message"}] | null}}`.
   `404 not_found`, `409 conflict`, `422 validation_error` / `business_rule`, `503 service_unavailable`
   (database problems) and `500 internal_error`. 5xx messages are generic; details are only logged.
@@ -95,11 +96,11 @@ Two instances of each server are built from the same tools:
   `Authorization: Bearer <MCP_API_KEY>`; each tool needs the matching scope, and tools the key can't use are
   not listed. Use HTTPS if it is reachable beyond localhost.
 
-Finance tools: `list_money_sources`, `list_cards`, `list_categories`, `search_transactions` (max 25 per
+Finance tools: `list_money_sources`, `list_categories`, `search_transactions` (max 25 per
 page), `get_transaction`, `get_summary`, `get_monthly_cashflow`, `get_spending_by_category` (`finance:read`);
-`create_*`/`update_*` for sources, cards and categories, `record_transaction`, `update_transaction`
-(`finance:write`); `delete_transaction`, `deactivate_money_source`, `deactivate_card`,
-`deactivate_category` (`finance:delete`). The last four ask the user to confirm and do nothing if the client
+`create_*`/`update_*` for sources and categories, `record_transaction`, `update_transaction`
+(`finance:write`); `delete_transaction`, `deactivate_money_source`,
+`deactivate_category` (`finance:delete`). The last three ask the user to confirm and do nothing if the client
 can't ask or the answer isn't a clear yes.
 
 Errors reach the model as short safe messages (what is wrong and what to try), never stack traces, database
@@ -132,6 +133,11 @@ only ever saved because you asked; the conversation itself is a *thread*, kept s
   only possible in the web app). Only your own private chat is heard; anything else is ignored. The app listens by
   asking Telegram for new messages, so it needs no public address, and messages sent while the app was off are
   answered when it starts. **Run only one copy of the backend**: two cannot listen to the same bot at once.
+- **Telegram shortcuts** (handled by the app, never sent to the AI): `/new` starts a fresh conversation (a new day
+  does too); `/note <text>` and `/pin <text>` save a note word for word, so a password never reaches the hosted
+  model; `/account` lists accounts and `/account <name>` sends that account's full number as a spoiler that is
+  deleted after 2 minutes; `/reminders` lists what's coming up with Snooze and Cancel buttons. Delivered reminders
+  have buttons to be reminded again (10 min, 1 hour, tomorrow 9:00) or mark them done. `/help` lists them.
 - **Approvals:** saving a note and creating or moving a reminder run straight away. Changing a note asks you to
   approve, edit or reject; deleting a note and cancelling a reminder ask you to confirm.
 - A second MCP server, `notes`, exposes the same tools (`notes:read`, `notes:write`, `notes:delete`) at
@@ -145,12 +151,12 @@ other calendars, and no invitations are ever sent.
 **Set up once**
 1. In [Google Cloud](https://console.cloud.google.com/), create a project, enable the *Google Calendar API*, and create
    an *OAuth client ID* of type *Web application*.
-2. Add `http://localhost:8000/api/v1/integrations/google/callback` to its authorized redirect URIs (or the address
-   you set in `GOOGLE_REDIRECT_URI`).
+2. Add the web app's `http://localhost:3000/api/integrations/google/callback` to its authorized redirect URIs (or the
+   address you set in `GOOGLE_REDIRECT_URI`).
 3. Set the *OAuth consent screen* to **In production**. In *Testing*, Google expires the permission after 7 days
    and Calendar silently stops working each week. (For your own account the "unverified app" warning is fine.)
 4. Put `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, and make sure `JUNE_TOKEN_KEY` is set.
-5. Open `http://localhost:8000/api/v1/integrations/google/connect` in your browser and allow access.
+5. In the web app, open Settings → Connections and press **Connect**.
 
 - `GET /integrations/google/status` says whether it is set up and connected; `DELETE /integrations/google`
   disconnects and cancels the permission with Google.
@@ -192,8 +198,8 @@ across a page reload or a backend restart. `GET /threads/{id}/messages` includes
 | Action | You are asked |
 |---|---|
 | Reads, `record_transaction` | never |
-| Update a transaction; create or update a money source, card or category | `kind: "action"`: approve, edit the values, or reject |
-| Delete a transaction; deactivate a money source, card or category | `kind: "confirm"`: approve or reject (the tool names exactly what it will change) |
+| Update a transaction; create or update a money source or category | `kind: "action"`: approve, edit the values, or reject |
+| Delete a transaction; deactivate a money source or category | `kind: "confirm"`: approve or reject (the tool names exactly what it will change) |
 
 - Answer with `POST /chat/ui-stream` and `{ "id": "...", "resume": { "<interruptId>": { "type": "approve" } } }`
   (`edit` takes `args`, `reject` takes an optional `message`). Every open question must be answered in the same
