@@ -3,7 +3,7 @@ from decimal import Decimal
 from beanie import DecimalAnnotation
 from pydantic import Field, field_validator
 
-from june_backend.models.finance.base import TimestampedDocument
+from june_backend.models.base import TimestampedDocument
 from june_backend.models.finance.enums import SourceType
 
 

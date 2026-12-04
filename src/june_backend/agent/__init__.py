@@ -1,4 +1,18 @@
 from june_backend.agent.runtime import agent_lifespan, get_agent
-from june_backend.agent.tracing import trace_config
+from june_backend.agent.threads import (
+    claim,
+    close_interrupted_tool_calls,
+    is_running,
+    release,
+    run_config,
+)
 
-__all__ = ["agent_lifespan", "get_agent", "trace_config"]
+__all__ = [
+    "agent_lifespan",
+    "claim",
+    "close_interrupted_tool_calls",
+    "get_agent",
+    "is_running",
+    "release",
+    "run_config",
+]

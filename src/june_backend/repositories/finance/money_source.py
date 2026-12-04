@@ -6,8 +6,8 @@ from pymongo.asynchronous.client_session import AsyncClientSession
 
 from june_backend.exceptions import NotFoundError
 from june_backend.models.finance import MoneySource
-from june_backend.models.finance.base import utc_now
-from june_backend.repositories.finance.base import BaseRepository
+from june_backend.models.base import utc_now
+from june_backend.repositories.base import BaseRepository
 
 
 class MoneySourceRepository(BaseRepository[MoneySource]):

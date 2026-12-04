@@ -1,0 +1,37 @@
+from datetime import datetime
+from uuid import UUID
+
+from june_backend.models.reminder import ReminderStatus
+from june_backend.schemas.reminder import ReminderCreate, ReminderResponse
+from june_backend.services.reminder import reminder_service
+from june_backend.services.telegram import telegram_service
+
+
+async def create_reminder(data: ReminderCreate) -> ReminderResponse:
+    return ReminderResponse.model_validate(await reminder_service.create(data))
+
+
+async def list_reminders(status: ReminderStatus | None, limit: int = 50) -> list[ReminderResponse]:
+    reminders = await reminder_service.search(status, limit)
+    return [ReminderResponse.model_validate(reminder) for reminder in reminders]
+
+
+async def get_reminder(reminder_id: UUID) -> ReminderResponse:
+    return ReminderResponse.model_validate(await reminder_service.get(reminder_id))
+
+
+async def snooze_reminder(reminder_id: UUID, until: datetime) -> ReminderResponse:
+    return ReminderResponse.model_validate(await reminder_service.snooze(reminder_id, until))
+
+
+async def cancel_reminder(reminder_id: UUID) -> ReminderResponse:
+    return ReminderResponse.model_validate(await reminder_service.cancel(reminder_id))
+
+
+def delivery_is_set_up() -> bool:
+    """Whether reminders can reach the user at all."""
+    return telegram_service.configured
+
+
+async def send_test_message() -> None:
+    await telegram_service.send("June can reach you here. Reminders will arrive in this chat.")

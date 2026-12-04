@@ -1,11 +1,11 @@
 from pydantic import Field
 from pymongo import IndexModel
 
-from june_backend.models.finance.base import FinanceDocument
+from june_backend.models.base import BaseDocument
 from june_backend.models.finance.enums import CategoryType
 
 
-class Category(FinanceDocument):
+class Category(BaseDocument):
     """Groups transactions for reports, e.g. Salary (income) or Food (expense)."""
 
     name: str = Field(min_length=1, max_length=80)

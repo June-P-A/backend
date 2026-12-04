@@ -9,7 +9,7 @@ from beanie.odm.enums import SortDirection
 from bson import Decimal128
 
 from june_backend.models.finance import INFLOW_TYPES, Transaction, TransactionStatus, TransactionType
-from june_backend.repositories.finance.base import BaseRepository
+from june_backend.repositories.base import BaseRepository
 from june_backend.schemas.finance.transaction import TransactionFilters, TransactionQuery
 
 # Newest first; `_id` makes pagination order deterministic when dates tie.

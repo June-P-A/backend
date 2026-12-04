@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from june_backend.models.finance import CategoryType, TransactionStatus, TransactionType
-from june_backend.models.finance.base import utc_now
+from june_backend.models.base import utc_now
 from june_backend.schemas.common import (
     BusinessDate,
     DateRangeQuery,

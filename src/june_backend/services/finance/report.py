@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from june_backend.models.finance import CategoryType, TransactionType
-from june_backend.models.finance.base import utc_now
+from june_backend.models.base import utc_now
 from june_backend.repositories.finance import (
     CardRepository,
     CategoryRepository,

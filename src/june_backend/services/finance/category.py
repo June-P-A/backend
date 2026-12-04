@@ -3,7 +3,7 @@ from uuid import UUID
 from june_backend.models.finance import Category, CategoryType
 from june_backend.repositories.finance import CategoryRepository
 from june_backend.schemas.finance import CategoryCreate, CategoryUpdate
-from june_backend.services.finance.base import build, patched
+from june_backend.services.base import build, patched
 
 
 class CategoryService:

@@ -4,10 +4,10 @@ from uuid import UUID
 from pydantic import Field, model_validator
 from pymongo import IndexModel
 
-from june_backend.models.finance.base import FinanceDocument
+from june_backend.models.base import BaseDocument
 
 
-class Card(FinanceDocument):
+class Card(BaseDocument):
     """A debit card linked to a money source. Never store PIN, CVV or the full number."""
 
     source_id: UUID

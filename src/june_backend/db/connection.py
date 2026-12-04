@@ -4,7 +4,7 @@ from beanie import init_beanie
 from pymongo import AsyncMongoClient
 
 from june_backend import config
-from june_backend.models.finance import DOCUMENT_MODELS
+from june_backend.models import DOCUMENT_MODELS
 
 logger = logging.getLogger(__name__)
 

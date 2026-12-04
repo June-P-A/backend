@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator
 
-from june_backend.models.finance.base import utc_now
+from june_backend.models.base import utc_now
 from june_backend.schemas.finance import (
     CategoryBreakdownQuery,
     CategoryTotal,

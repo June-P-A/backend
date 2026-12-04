@@ -4,6 +4,8 @@ from typing import Annotated, Any, ClassVar, Self
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
+from june_backend import config
+
 Money = Annotated[Decimal, Field(max_digits=14, decimal_places=2)]
 PositiveMoney = Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
 
@@ -30,10 +32,19 @@ def _check_business_date(value: datetime) -> datetime:
     return value
 
 
+def _local_to_utc(value: datetime) -> datetime:
+    """A time without an offset means the user's own clock ("3pm"), not UTC."""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=config.local_timezone())
+    return value.astimezone(UTC)
+
+
 # Free text that may be omitted; blank input is stored as null.
 OptionalText = Annotated[Annotated[str, Field(max_length=500)] | None, BeforeValidator(_blank_to_none)]
 BusinessDate = Annotated[datetime, AfterValidator(_check_business_date)]
 UtcDateTime = Annotated[datetime, AfterValidator(_as_utc)]
+# For times people or agents type in: read on the user's clock when no offset is given, always held in UTC.
+LocalDateTime = Annotated[datetime, AfterValidator(_local_to_utc)]
 
 
 class RequestModel(BaseModel):

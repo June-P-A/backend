@@ -1,18 +1,35 @@
-"""Builds the agent once at startup, because MCP tools can only be loaded asynchronously."""
+"""Builds the agents once at startup, because MCP tools can only be loaded asynchronously."""
 
 import logging
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from langchain.mcp import MCPAdapter
 from langchain_core.tools import BaseTool
+from langgraph.checkpoint.mongodb import MongoDBSaver
 
 from june_backend import config
-from june_backend.agent.graph import build_agent
-from june_backend.agent.tools import tools as calculator_tools
+from june_backend.agent.agents import (
+    ask_memorizer,
+    ask_money_manager,
+    ask_task_manager,
+    build_coordinator,
+    build_memorizer_agent,
+    build_money_agent,
+    build_task_agent,
+    memorizer,
+    money,
+    run_dynamic_agent,
+    task,
+)
+from june_backend.agent.tools import allowed
 from june_backend.mcp_server import SERVER_BUILDERS
+from june_backend.services.llm import llm_service
 
 logger = logging.getLogger(__name__)
+
+_CHECKPOINTS = "agent_checkpoints"
+_CHECKPOINT_WRITES = "agent_checkpoint_writes"
 
 _agent = None
 
@@ -23,42 +40,42 @@ def get_agent():
     return _agent
 
 
-def _needs_no_confirmation(tool: BaseTool) -> bool:
-    """True for tools that are read-only or explicitly non-destructive.
-
-    The agent can't yet ask the user to approve an action, so anything that might destroy data,
-    including a tool that doesn't say, is kept away from it.
-    """
-    hints = ((tool.metadata or {}).get("mcp", {}).get("tool", {}).get("annotations")) or {}
-    return hints.get("read_only_hint") is True or hints.get("destructive_hint") is False
-
-
-def _allowed(tools: Iterable[BaseTool]) -> list[BaseTool]:
-    wanted = set(config.MCP_AGENT_TOOLS)
-    found = []
-    for tool in tools:
-        if not _needs_no_confirmation(tool):
-            continue
-        if "*" in wanted or tool.name in wanted:
-            found.append(tool)
-    missing = wanted - {"*"} - {tool.name for tool in found}
-    if missing:
-        logger.warning("MCP_AGENT_TOOLS names tools that are unknown or not allowed: %s", sorted(missing))
-    return found
-
-
 @asynccontextmanager
 async def agent_lifespan() -> AsyncIterator[None]:
-    """Connect the agent to the MCP servers (in this process, so no network or API key) and build it."""
+    """Connect the agents to the MCP servers (in this process, so no network or API key) and build them.
+
+    Conversations are saved in MongoDB, so they survive a restart.
+    """
     global _agent
+    await llm_service.seed_default()
     async with AsyncExitStack() as stack:
-        mcp_tools: list[BaseTool] = []
-        for build_server in SERVER_BUILDERS.values():
+        checkpointer = stack.enter_context(
+            MongoDBSaver.from_conn_string(
+                config.MONGODB_URI,
+                db_name=config.MONGODB_DB,
+                checkpoint_collection_name=_CHECKPOINTS,
+                writes_collection_name=_CHECKPOINT_WRITES,
+            )
+        )
+        mcp_tools: dict[str, list[BaseTool]] = {}
+        for name, build_server in SERVER_BUILDERS.items():
             adapter = await stack.enter_async_context(MCPAdapter(build_server(secured=False)))
-            mcp_tools += await adapter.list_tools()
-        tools = [*calculator_tools, *_allowed(mcp_tools)]
-        logger.info("Agent tools: %s", ", ".join(tool.name for tool in tools))
-        _agent = build_agent(tools)
+            mcp_tools[name] = await adapter.list_tools()
+        money_tools = allowed(mcp_tools["finance"], money.TOOLS)
+        logger.info("Money Manager tools: %s", ", ".join(tool.name for tool in money_tools))
+        memorizer_tools = allowed(mcp_tools["notes"], memorizer.TOOLS)
+        logger.info("Memorizer tools: %s", ", ".join(tool.name for tool in memorizer_tools))
+        task_tools = allowed(mcp_tools["calendar"], task.TOOLS)
+        logger.info("Task Manager tools: %s", ", ".join(tool.name for tool in task_tools))
+        _agent = build_coordinator(
+            [
+                ask_money_manager(build_money_agent(money_tools)),
+                ask_memorizer(build_memorizer_agent(memorizer_tools)),
+                ask_task_manager(build_task_agent(task_tools)),
+                run_dynamic_agent({tool.name: tool for tool in [*money_tools, *memorizer_tools, *task_tools]}),
+            ],
+            checkpointer,
+        )
         try:
             yield
         finally:

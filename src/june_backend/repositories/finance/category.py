@@ -6,7 +6,7 @@ from pymongo.errors import DuplicateKeyError
 
 from june_backend.exceptions import ConflictError
 from june_backend.models.finance import Category, CategoryType
-from june_backend.repositories.finance.base import BaseRepository
+from june_backend.repositories.base import BaseRepository
 
 
 @contextmanager

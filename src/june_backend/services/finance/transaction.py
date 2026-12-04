@@ -14,7 +14,7 @@ from june_backend.repositories.finance import (
     TransactionRepository,
 )
 from june_backend.schemas.finance import TransactionCreate, TransactionFilters, TransactionUpdate
-from june_backend.services.finance.base import build, patched, require_usable
+from june_backend.services.base import build, patched, require_usable
 
 # Which category type each transaction type may use. Adjustments take no category.
 _CATEGORY_FOR_TYPE = {

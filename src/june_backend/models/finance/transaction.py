@@ -6,7 +6,7 @@ from beanie import DecimalAnnotation
 from pydantic import Field, model_validator
 from pymongo import IndexModel
 
-from june_backend.models.finance.base import TimestampedDocument, utc_now
+from june_backend.models.base import TimestampedDocument, utc_now
 from june_backend.models.finance.enums import INFLOW_TYPES, TransactionStatus, TransactionType
 
 _ADJUSTMENTS = {TransactionType.ADJUSTMENT_IN, TransactionType.ADJUSTMENT_OUT}

@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from june_backend.models.finance import Card
-from june_backend.repositories.finance.base import BaseRepository
+from june_backend.repositories.base import BaseRepository
 
 
 class CardRepository(BaseRepository[Card]):

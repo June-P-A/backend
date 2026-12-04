@@ -4,7 +4,7 @@ from june_backend.exceptions import BusinessRuleError
 from june_backend.models.finance import MoneySource, SourceType
 from june_backend.repositories.finance import CardRepository, MoneySourceRepository
 from june_backend.schemas.finance import MoneySourceCreate, MoneySourceUpdate
-from june_backend.services.finance.base import build, patched
+from june_backend.services.base import build, patched
 
 
 class MoneySourceService:
