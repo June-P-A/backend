@@ -106,6 +106,10 @@ SERVICE_KEY = os.getenv("JUNE_SERVICE_KEY") or None
 SERVICE_KEY_MIN_LENGTH = 32
 # Host names the backend answers to in production (comma-separated), e.g. "backend,localhost".
 ALLOWED_HOSTS = _list("JUNE_ALLOWED_HOSTS", "localhost,127.0.0.1")
+# On Vercel the deploy's own addresses always count (Vercel sets these), so it answers without extra setup.
+ALLOWED_HOSTS += [
+    host for name in ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_URL") if (host := os.getenv(name)) and SERVERLESS
+]
 # Largest request body accepted, in bytes.
 MAX_BODY_BYTES = int(os.getenv("JUNE_MAX_BODY_BYTES", str(1024 * 1024)))
 
