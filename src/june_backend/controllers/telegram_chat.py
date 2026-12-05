@@ -1,7 +1,8 @@
 """Talking to June in Telegram: the same agents and threads as the web chat, answered in the user's own chat.
 
 Only messages from the one configured private chat are heard; anything else is ignored. Approvals are asked with
-buttons. Like the web chat this needs no public address: it polls Telegram for new messages.
+buttons. Run as a normal server it polls Telegram for new messages, so it needs no public address; on Vercel,
+where nothing runs between requests, Telegram calls a webhook instead (`receive`, see `routes/hooks.py`).
 
 A few commands never go to the AI (see `_COMMANDS`): starting a new conversation, saving a note word for word
 (so a password never reaches the hosted model), showing an account number, and listing reminders. Reminders
@@ -114,11 +115,18 @@ class TelegramStateStore:
 
 class TelegramChat:
     def __init__(
-        self, telegram: TelegramService, run: Run = run_chat, store: TelegramStateStore | None = None
+        self,
+        telegram: TelegramService,
+        run: Run = run_chat,
+        store: TelegramStateStore | None = None,
+        *,
+        deletes_later: bool = True,
     ) -> None:
         self._telegram = telegram
         self._run = run
         self._store = store or TelegramStateStore()
+        # Off where nothing runs between requests: there `delete_due_messages` (called on a schedule) does it.
+        self._deletes_later = deletes_later
         self._answers: dict[str, Answer] = {}  # answered questions, until all that are open have been answered
         self._thread: str | None = None  # the current conversation
         self._last: str | None = None  # where the last message went, so a button pressed after midnight still works
@@ -148,6 +156,20 @@ class TelegramChat:
             for update in updates:
                 await self._handle_safely(update)
 
+    async def receive(self, update: dict[str, Any]) -> None:
+        """One update from the webhook. Each call may run in a fresh process, so the saved state is read first.
+
+        Telegram sends an update again if it gets no answer in time, so one already seen is skipped. Like polling,
+        it is marked as seen before it is handled: a message is handled at most once, even if handling it crashes.
+        """
+        state = await self._load()
+        update_id = update.get("update_id")
+        if state is not None and isinstance(update_id, int):
+            if state.last_update_id is not None and update_id <= state.last_update_id:
+                return
+            await self._remember(lambda saved: setattr(saved, "last_update_id", update_id))
+        await self._handle_safely(update)
+
     async def _handle_safely(self, update: dict[str, Any]) -> None:
         try:
             await self.handle(update)
@@ -172,16 +194,26 @@ class TelegramChat:
 
     # --- state ----------------------------------------------------------------------------------------
 
-    async def _restore(self) -> None:
-        """Pick up the conversation and the pending deletions from before a restart."""
+    async def _load(self) -> TelegramState | None:
+        """Pick up the conversation and the approval answers saved earlier."""
         try:
             state = await self._store.load()
         except Exception:
             logger.warning("Could not read the saved Telegram state", exc_info=True)
-            return
+            return None
         self._thread = state.thread_id
-        for deletion in state.pending_deletions:
+        self._last = state.last_thread_id
+        self._answers = dict(state.answers)
+        return state
+
+    async def _restore(self) -> None:
+        """At startup: the saved state, and the account-number messages still to be deleted."""
+        state = await self._load()
+        for deletion in state.pending_deletions if state else []:
             self._schedule_deletion(deletion)
+
+    async def _save_answers(self) -> None:
+        await self._remember(lambda state: setattr(state, "answers", dict(self._answers)))
 
     async def _remember(self, change: Callable[[TelegramState], None]) -> None:
         try:
@@ -209,6 +241,7 @@ class TelegramChat:
         await self._typing()
         user = UIMessage(role="user", parts=[{"type": "text", "text": text}])
         self._last = self._conversation()
+        await self._remember(lambda state: setattr(state, "last_thread_id", self._last))
         await self._deliver(await self._run(self._last, message=user))
 
     async def _deliver(self, outcome: Outcome) -> None:
@@ -270,7 +303,8 @@ class TelegramChat:
         for message_id in await self._telegram.send(prefix + body + suffix, entities=entities):
             deletion = PendingDeletion(message_id=message_id, delete_at=datetime.now(UTC) + NUMBER_SHOWN_FOR)
             await self._remember(lambda state, item=deletion: state.pending_deletions.append(item))
-            self._schedule_deletion(deletion)
+            if self._deletes_later:
+                self._schedule_deletion(deletion)
 
     def _schedule_deletion(self, deletion: PendingDeletion) -> None:
         task = asyncio.create_task(self._delete_later(deletion))
@@ -279,6 +313,18 @@ class TelegramChat:
 
     async def _delete_later(self, deletion: PendingDeletion) -> None:
         await asyncio.sleep(max(0.0, (deletion.delete_at - datetime.now(UTC)).total_seconds()))
+        await self._delete(deletion)
+
+    async def delete_due_messages(self, now: datetime | None = None) -> int:
+        """Delete the account-number messages whose time is up. For running on a schedule; returns how many."""
+        now = now or datetime.now(UTC)
+        state = await self._load()
+        due = [deletion for deletion in state.pending_deletions if deletion.delete_at <= now] if state else []
+        for deletion in due:
+            await self._delete(deletion)
+        return len(due)
+
+    async def _delete(self, deletion: PendingDeletion) -> None:
         try:
             await self._telegram.delete(deletion.message_id)
         except Exception:
@@ -393,11 +439,13 @@ class TelegramChat:
             return
         approved = choice == "y"
         self._answers[question_id] = Answer(type="approve" if approved else "reject")
+        await self._save_answers()
         await self._telegram.answer_button(button["id"], "Approved" if approved else "Rejected")
         await self._telegram.edit(message["message_id"], f"{message.get('text', '')}\n\n{'✅ Approved' if approved else '❌ Rejected'}")
         if waiting <= set(self._answers):
             await self._typing()
             answers = {question: self._answers.pop(question) for question in waiting}
+            await self._save_answers()
             await self._deliver(await self._run(thread, resume=answers))
 
     async def _on_reminder_button(self, button: dict[str, Any], rest: str) -> None:

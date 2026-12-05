@@ -62,6 +62,23 @@ GOOGLE_REDIRECT_URI = os.getenv(
 # Reminders are sent to this Telegram chat by this bot. Without both, reminders are saved but never sent.
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN") or None
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID") or None
+
+# On Vercel (which sets VERCEL=1) the app only runs while it answers a request, so nothing can run in the
+# background: Telegram calls a webhook instead of being polled, and a scheduler calls /hooks/cron for reminders.
+SERVERLESS = bool(os.getenv("VERCEL"))
+HOOK_SECRET_MIN_LENGTH = 32
+
+
+def _secret(name: str) -> str | None:
+    """A secret that guards a public hook; too short counts as not set, so the hook stays off."""
+    value = os.getenv(name) or None
+    return value if value and len(value) >= HOOK_SECRET_MIN_LENGTH else None
+
+
+# Telegram sends this back with every webhook call (setWebhook's secret_token).
+TELEGRAM_WEBHOOK_SECRET = _secret("TELEGRAM_WEBHOOK_SECRET")
+# What the scheduler sends as "Authorization: Bearer ..." to /hooks/cron. The same name Vercel Cron uses.
+CRON_SECRET = _secret("CRON_SECRET")
 MONGODB_URI = os.getenv("MONGODB_URI") or None
 MONGODB_DB = os.getenv("MONGODB_DB", "june_ai")
 

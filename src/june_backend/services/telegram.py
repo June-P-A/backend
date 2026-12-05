@@ -99,5 +99,14 @@ class TelegramService:
             payload["offset"] = offset
         return await self._call("getUpdates", payload, timeout=wait + 10)
 
+    async def set_webhook(self, url: str, secret: str) -> None:
+        """Have Telegram post each message to `url`, with `secret` in a header. Polling stops working meanwhile."""
+        payload = {"url": url, "secret_token": secret, "allowed_updates": ["message", "callback_query"]}
+        await self._call("setWebhook", payload)
+
+    async def delete_webhook(self) -> None:
+        """Back to polling, e.g. to run the app on this computer again."""
+        await self._call("deleteWebhook", {})
+
 
 telegram_service = TelegramService()

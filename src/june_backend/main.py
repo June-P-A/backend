@@ -15,6 +15,7 @@ from june_backend.controllers.telegram_chat import TelegramChat
 from june_backend.routes.calendar import router as calendar_router
 from june_backend.routes.chat import router as chat_router
 from june_backend.routes.finance import router as finance_router
+from june_backend.routes.hooks import router as hooks_router
 from june_backend.routes.integrations import router as integrations_router
 from june_backend.routes.llm import router as llm_router
 from june_backend.routes.note import router as note_router
@@ -40,7 +41,9 @@ async def lifespan(_: FastAPI):
     telegram_tasks: list[asyncio.Task] = []
     try:
         async with agent_lifespan():
-            if telegram_service.configured:
+            if config.SERVERLESS:
+                logger.info("Serverless: Telegram arrives by webhook and reminders by /hooks/cron")
+            elif telegram_service.configured:
                 telegram_tasks = [
                     asyncio.create_task(deliver_reminders(reminder_service, telegram_service)),
                     asyncio.create_task(TelegramChat(telegram_service).poll_forever()),
@@ -111,6 +114,8 @@ for router in (
     calendar_router,
 ):
     app.include_router(router, prefix=API_PREFIX)
+
+app.include_router(hooks_router)
 
 for name, mcp_app in mcp_apps.items():
     app.mount(f"/mcp/{name}", mcp_app)

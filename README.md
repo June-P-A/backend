@@ -133,6 +133,12 @@ only ever saved because you asked; the conversation itself is a *thread*, kept s
   only possible in the web app). Only your own private chat is heard; anything else is ignored. The app listens by
   asking Telegram for new messages, so it needs no public address, and messages sent while the app was off are
   answered when it starts. **Run only one copy of the backend**: two cannot listen to the same bot at once.
+- **On Vercel** (or any host that only runs while answering a request, detected by `VERCEL=1`) nothing runs in the
+  background. Set `TELEGRAM_WEBHOOK_SECRET` and `CRON_SECRET` (see `.env.example`), run
+  `uv run python -m june_backend.scripts.telegram_webhook set https://<backend>` once so Telegram calls
+  `/hooks/telegram`, and have a scheduler (e.g. cron-job.org) call `/hooks/cron` every minute with
+  `Authorization: Bearer <CRON_SECRET>`: it sends due reminders and deletes expired account-number messages.
+  `... telegram_webhook delete` switches the bot back to polling for running on your computer.
 - **Telegram shortcuts** (handled by the app, never sent to the AI): `/new` starts a fresh conversation (a new day
   does too); `/note <text>` and `/pin <text>` save a note word for word, so a password never reaches the hosted
   model; `/account` lists accounts and `/account <name>` sends that account's full number as a spoiler that is

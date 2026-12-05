@@ -387,6 +387,38 @@ async def test_restarting_finishes_deletions_that_were_due(no_waiting):
     assert telegram.deleted == [55] and store.state.pending_deletions == []
 
 
+# --- webhook (each call may run in a fresh process) -------------------------------------------------------
+
+
+async def test_an_update_telegram_sends_again_is_handled_once():
+    telegram, run, store = FakeTelegram(), FakeRun(), MemoryStore()
+    for _ in range(2):
+        await TelegramChat(telegram, run, store, deletes_later=False).receive({**text_from(OWNER, "hi"), "update_id": 5})
+    assert len(run.calls) == 1 and store.state.last_update_id == 5
+
+
+async def test_answers_to_two_questions_are_kept_between_webhook_calls(waiting):
+    waiting["ids"] = ["q1", "q2"]
+    telegram, run, store = FakeTelegram(), FakeRun(), MemoryStore()
+    await TelegramChat(telegram, run, store).receive({**press("a:q1:y"), "update_id": 1})
+    assert run.calls == [] and set(store.state.answers) == {"q1"}
+    await TelegramChat(telegram, run, store).receive({**press("a:q2:n"), "update_id": 2})
+    assert run.calls[0][2] == {"q1": Answer(type="approve"), "q2": Answer(type="reject")}
+    assert store.state.answers == {}
+
+
+async def test_without_background_deletion_the_schedule_deletes_only_what_is_due(bank):
+    telegram, store = FakeTelegram(), MemoryStore()
+    chat = TelegramChat(telegram, FakeRun(), store, deletes_later=False)
+    await chat.receive({**text_from(OWNER, "/account savings"), "update_id": 1})
+    assert chat._deletions == set() and len(store.state.pending_deletions) == 1
+
+    assert await chat.delete_due_messages() == 0 and telegram.deleted == []
+    later = datetime.now(UTC) + telegram_chat.NUMBER_SHOWN_FOR + timedelta(seconds=1)
+    assert await chat.delete_due_messages(later) == 1
+    assert telegram.deleted == [101] and store.state.pending_deletions == []
+
+
 def a_reminder(**fields):
     base = dict(id=uuid4(), text="Pay the bill", repeat=None, due_at=datetime.now(UTC), due_local="Friday 09:00")
     return SimpleNamespace(**{**base, **fields})

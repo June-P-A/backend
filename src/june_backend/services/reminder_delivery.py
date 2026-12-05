@@ -20,15 +20,20 @@ def reminder_buttons(reminder: Reminder) -> list[Button]:
     ]
 
 
-async def deliver_reminders(reminders: ReminderService, telegram: TelegramService) -> None:
-    """Send due reminders to Telegram until cancelled. Reminders due while the app was off go out at startup."""
+async def deliver_due(reminders: ReminderService, telegram: TelegramService) -> int:
+    """Send the reminders that are due now to Telegram, once. Returns how many were sent."""
 
     async def send(text: str, reminder: Reminder) -> None:
         await telegram.send(text, reminder_buttons(reminder))
 
+    return await reminders.deliver_due(send)
+
+
+async def deliver_reminders(reminders: ReminderService, telegram: TelegramService) -> None:
+    """Send due reminders to Telegram until cancelled. Reminders due while the app was off go out at startup."""
     while True:
         try:
-            await reminders.deliver_due(send)
+            await deliver_due(reminders, telegram)
         except asyncio.CancelledError:
             raise
         except Exception:
