@@ -38,9 +38,6 @@ build-backend = "uv_build"
 [tool.fastapi]
 entrypoint = "june_backend.main:app"
 
-[tool.vercel]
-entrypoint = "src.june_backend.main:app"
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
