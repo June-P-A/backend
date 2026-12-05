@@ -77,3 +77,16 @@ def test_a_short_secret_counts_as_not_set(monkeypatch):
     assert config._secret("CRON_SECRET") is None
     monkeypatch.setenv("CRON_SECRET", SECRET)
     assert config._secret("CRON_SECRET") == SECRET
+
+
+def test_the_telegram_hook_checks_the_secret_before_reading_the_body(client, calls, monkeypatch):
+    monkeypatch.setattr(config, "TELEGRAM_WEBHOOK_SECRET", None)
+    response = client.post("/hooks/telegram", content=b"{not json", headers={"Content-Type": "application/json"})
+    assert response.status_code == 404
+
+
+def test_the_telegram_hook_refuses_a_body_that_is_not_an_update(client, calls):
+    headers = {"X-Telegram-Bot-Api-Secret-Token": SECRET, "Content-Type": "application/json"}
+    assert client.post("/hooks/telegram", content=b"{not json", headers=headers).status_code == 400
+    assert client.post("/hooks/telegram", json=[1, 2], headers=headers).status_code == 400
+    assert calls["updates"] == []

@@ -5,12 +5,19 @@ from june_backend import config
 from june_backend.crypto import encrypt
 from june_backend.exceptions import BusinessRuleError, ConflictError
 from june_backend.models.llm import AgentModel, AgentName, LLMModel, Provider
+from june_backend.net import refused_url
 from june_backend.repositories.llm import AgentModelRepository, LLMModelRepository
 from june_backend.schemas.llm import AgentModelUpdate, LLMModelCreate, LLMModelUpdate
 
 _NEEDS_KEY = {Provider.ANTHROPIC, Provider.OPENAI, Provider.GOOGLE}
 # Changing any of these means the model may behave differently, so it has to be tested again.
 _RETEST = {"model_name", "base_url", "api_key"}
+
+
+async def check_address(model: LLMModel) -> None:
+    """Refuses an address whose name points somewhere a model must never be reached (see `net.py`)."""
+    if model.base_url and await refused_url(model.base_url):
+        raise BusinessRuleError("That address can't be used for a model", field="base_url")
 
 
 def _check_connection(model: LLMModel) -> None:
@@ -35,6 +42,7 @@ class LLMService:
             fields["encrypted_api_key"] = encrypt(data.api_key.get_secret_value())
         model = LLMModel(**fields)
         _check_connection(model)
+        await check_address(model)
         return await self._models.add(model)
 
     async def list(self) -> list[LLMModel]:
@@ -57,6 +65,8 @@ class LLMService:
             # so it has to be entered again.
             model.encrypted_api_key = None
         _check_connection(model)
+        if moved:
+            await check_address(model)
         if _RETEST & data.model_fields_set:
             model.supports_tools = None
         model.updated_at = datetime.now(UTC)

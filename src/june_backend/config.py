@@ -83,8 +83,9 @@ MONGODB_URI = os.getenv("MONGODB_URI") or None
 MONGODB_DB = os.getenv("MONGODB_DB", "june_ai")
 
 # "production" hides the API docs, requires the service key and turns tracing off by default (see SECURITY.md).
+# A serverless deploy is public by nature, so it always counts as production, whatever JUNE_ENV says.
 ENV = os.getenv("JUNE_ENV", "development").strip().lower()
-PRODUCTION = ENV == "production"
+PRODUCTION = ENV == "production" or SERVERLESS
 
 # LangChain can send every prompt to LangSmith when these are set anywhere in the environment. June never
 # does that unless they are set on purpose.

@@ -38,7 +38,7 @@ def deepseek_model(model_name: str, *, thinking: bool, api_key: str | None, base
     }
     if api_key:
         options["api_key"] = api_key
-    elif urlparse(options["api_base"]).hostname != urlparse(API_BASE).hostname:
+    elif (parsed := urlparse(options["api_base"])).scheme != "https" or parsed.hostname != urlparse(API_BASE).hostname:
         # DEEPSEEK_API_KEY from the environment is only ever sent to DeepSeek itself.
         raise BusinessRuleError("Save an API key for this model: the one in .env is only sent to api.deepseek.com.")
     return DeepSeekChat(**options)

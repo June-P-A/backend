@@ -100,8 +100,19 @@ class TelegramService:
         return await self._call("getUpdates", payload, timeout=wait + 10)
 
     async def set_webhook(self, url: str, secret: str) -> None:
-        """Have Telegram post each message to `url`, with `secret` in a header. Polling stops working meanwhile."""
-        payload = {"url": url, "secret_token": secret, "allowed_updates": ["message", "callback_query"]}
+        """Have Telegram post each message to `url`, with `secret` in a header. Polling stops working meanwhile.
+
+        One update at a time (`max_connections`), so they are handled in order; updates queued from before are
+        dropped rather than sent to a new address."""
+        if not url.startswith("https://"):
+            raise ValueError("The webhook address must start with https://")
+        payload = {
+            "url": url,
+            "secret_token": secret,
+            "allowed_updates": ["message", "callback_query"],
+            "max_connections": 1,
+            "drop_pending_updates": True,
+        }
         await self._call("setWebhook", payload)
 
     async def delete_webhook(self) -> None:

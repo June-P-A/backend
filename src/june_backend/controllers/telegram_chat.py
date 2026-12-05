@@ -17,7 +17,8 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
+from pymongo import ReturnDocument
 
 from june_backend import config
 from june_backend.agent import get_agent, run_config
@@ -104,13 +105,52 @@ def _grouped(digits: str) -> str:
 
 
 class TelegramStateStore:
-    """Where the chat's state is kept between restarts (MongoDB)."""
+    """Where the chat's state is kept between restarts (MongoDB).
+
+    Every change touches only its own field, atomically, so webhook calls handled at the same time can't undo each
+    other's changes (a whole-document save would put back whatever the other call had just changed).
+    """
+
+    _ID = "telegram"
+
+    def _collection(self) -> Any:
+        return TelegramState.get_pymongo_collection()
 
     async def load(self) -> TelegramState:
-        return await TelegramState.get("telegram") or TelegramState()
+        return await TelegramState.get(self._ID) or TelegramState()
 
-    async def save(self, state: TelegramState) -> None:
-        await state.save()
+    async def set(self, **fields: Any) -> None:
+        values = {name: _stored(value) for name, value in fields.items()}
+        await self._collection().update_one({"_id": self._ID}, {"$set": values}, upsert=True)
+
+    async def add_deletion(self, deletion: PendingDeletion) -> None:
+        await self._collection().update_one(
+            {"_id": self._ID}, {"$push": {"pending_deletions": deletion.model_dump()}}, upsert=True
+        )
+
+    async def remove_deletion(self, message_id: int) -> None:
+        await self._collection().update_one(
+            {"_id": self._ID}, {"$pull": {"pending_deletions": {"message_id": message_id}}}
+        )
+
+    async def claim_update(self, update_id: int) -> bool:
+        """Mark `update_id` as handled; False if it (or a later one) already was."""
+        before = await self._collection().find_one_and_update(
+            {"_id": self._ID}, {"$max": {"last_update_id": update_id}}, upsert=True, return_document=ReturnDocument.BEFORE
+        )
+        seen = (before or {}).get("last_update_id")
+        return seen is None or update_id > seen
+
+
+def _stored(value: Any) -> Any:
+    """A value as MongoDB keeps it (models as plain dicts, datetimes left as they are)."""
+    if isinstance(value, BaseModel):
+        return value.model_dump()
+    if isinstance(value, dict):
+        return {key: _stored(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_stored(item) for item in value]
+    return value
 
 
 class TelegramChat:
@@ -161,13 +201,19 @@ class TelegramChat:
 
         Telegram sends an update again if it gets no answer in time, so one already seen is skipped. Like polling,
         it is marked as seen before it is handled: a message is handled at most once, even if handling it crashes.
+        Only the owner's updates are marked, so a stranger can't make June skip the owner's next messages.
         """
-        state = await self._load()
+        if not self._from_owner(update):
+            logger.warning("Ignored a Telegram message from a chat that is not the owner's")
+            return
         update_id = update.get("update_id")
-        if state is not None and isinstance(update_id, int):
-            if state.last_update_id is not None and update_id <= state.last_update_id:
-                return
-            await self._remember(lambda saved: setattr(saved, "last_update_id", update_id))
+        if isinstance(update_id, int):
+            try:
+                if not await self._store.claim_update(update_id):
+                    return
+            except Exception:
+                logger.warning("Could not check the Telegram update against the saved state", exc_info=True)
+        await self._load()
         await self._handle_safely(update)
 
     async def _handle_safely(self, update: dict[str, Any]) -> None:
@@ -179,14 +225,20 @@ class TelegramChat:
             logger.exception("Handling a Telegram message failed")
             await self._tell(_FAILED)
 
-    async def handle(self, update: dict[str, Any]) -> None:
+    def _from_owner(self, update: dict[str, Any]) -> bool:
+        """True only for the owner's private chat, sent by the owner."""
         button = update.get("callback_query")
         message = (button or update).get("message") or {}
         sender = (button or message).get("from") or {}
         chat = message.get("chat") or {}
-        if chat.get("id") != self._telegram.chat_id or chat.get("type") != "private" or sender.get("id") != chat.get("id"):
+        return chat.get("id") == self._telegram.chat_id and chat.get("type") == "private" and sender.get("id") == chat.get("id")
+
+    async def handle(self, update: dict[str, Any]) -> None:
+        if not self._from_owner(update):
             logger.warning("Ignored a Telegram message from a chat that is not the owner's")
             return
+        button = update.get("callback_query")
+        message = (button or update).get("message") or {}
         if button:
             await self._on_button(button)
         elif text := (message.get("text") or "").strip():
@@ -213,13 +265,11 @@ class TelegramChat:
             self._schedule_deletion(deletion)
 
     async def _save_answers(self) -> None:
-        await self._remember(lambda state: setattr(state, "answers", dict(self._answers)))
+        await self._remember(self._store.set(answers=dict(self._answers)))
 
-    async def _remember(self, change: Callable[[TelegramState], None]) -> None:
+    async def _remember(self, change: Awaitable[None]) -> None:
         try:
-            state = await self._store.load()
-            change(state)
-            await self._store.save(state)
+            await change
         except Exception:
             logger.warning("Could not save the Telegram state", exc_info=True)
 
@@ -241,7 +291,7 @@ class TelegramChat:
         await self._typing()
         user = UIMessage(role="user", parts=[{"type": "text", "text": text}])
         self._last = self._conversation()
-        await self._remember(lambda state: setattr(state, "last_thread_id", self._last))
+        await self._remember(self._store.set(last_thread_id=self._last))
         await self._deliver(await self._run(self._last, message=user))
 
     async def _deliver(self, outcome: Outcome) -> None:
@@ -302,7 +352,7 @@ class TelegramChat:
         entities = [{"type": "spoiler", "offset": _utf16(prefix), "length": _utf16(body)}]
         for message_id in await self._telegram.send(prefix + body + suffix, entities=entities):
             deletion = PendingDeletion(message_id=message_id, delete_at=datetime.now(UTC) + NUMBER_SHOWN_FOR)
-            await self._remember(lambda state, item=deletion: state.pending_deletions.append(item))
+            await self._remember(self._store.add_deletion(deletion))
             if self._deletes_later:
                 self._schedule_deletion(deletion)
 
@@ -329,13 +379,7 @@ class TelegramChat:
             await self._telegram.delete(deletion.message_id)
         except Exception:
             logger.warning("Could not delete an account-number message from Telegram", exc_info=True)
-        await self._remember(
-            lambda state: setattr(
-                state,
-                "pending_deletions",
-                [item for item in state.pending_deletions if item.message_id != deletion.message_id],
-            )
-        )
+        await self._remember(self._store.remove_deletion(deletion.message_id))
 
     # --- commands (never sent to the AI) --------------------------------------------------------------
 
@@ -347,7 +391,7 @@ class TelegramChat:
 
     async def _new(self, _: str) -> None:
         self._thread = new_thread_id()
-        await self._remember(lambda state: setattr(state, "thread_id", self._thread))
+        await self._remember(self._store.set(thread_id=self._thread))
         await self._telegram.send("Started a new conversation. I won't bring up what we talked about before.")
 
     async def _save_note(self, text: str, pinned: bool) -> None:

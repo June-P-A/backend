@@ -282,8 +282,20 @@ class MemoryStore:
     async def load(self):
         return self.state.model_copy(deep=True)
 
-    async def save(self, state):
-        self.state = state
+    async def set(self, **fields):
+        for name, value in fields.items():
+            setattr(self.state, name, value)
+
+    async def add_deletion(self, deletion):
+        self.state.pending_deletions.append(deletion)
+
+    async def remove_deletion(self, message_id):
+        self.state.pending_deletions = [item for item in self.state.pending_deletions if item.message_id != message_id]
+
+    async def claim_update(self, update_id):
+        seen = self.state.last_update_id
+        self.state.last_update_id = update_id if seen is None else max(seen, update_id)
+        return seen is None or update_id > seen
 
 
 def a_source(**fields):
@@ -395,6 +407,15 @@ async def test_an_update_telegram_sends_again_is_handled_once():
     for _ in range(2):
         await TelegramChat(telegram, run, store, deletes_later=False).receive({**text_from(OWNER, "hi"), "update_id": 5})
     assert len(run.calls) == 1 and store.state.last_update_id == 5
+
+
+async def test_a_stranger_cannot_make_the_owners_next_updates_be_skipped():
+    telegram, run, store = FakeTelegram(), FakeRun(), MemoryStore()
+    chat = TelegramChat(telegram, run, store, deletes_later=False)
+    await chat.receive({**text_from(12345, "hi"), "update_id": 10**9})
+    assert store.state.last_update_id is None
+    await chat.receive({**text_from(OWNER, "hi"), "update_id": 6})
+    assert len(run.calls) == 1 and store.state.last_update_id == 6
 
 
 async def test_answers_to_two_questions_are_kept_between_webhook_calls(waiting):

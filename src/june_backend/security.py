@@ -60,6 +60,10 @@ class ServiceKeyMiddleware:
         self._key = key.encode() if key and len(key) >= config.SERVICE_KEY_MIN_LENGTH else None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "websocket":
+            # No WebSocket routes exist; close any attempt rather than let it skip the key check.
+            await send({"type": "websocket.close", "code": 1008})
+            return
         if scope["type"] != "http" or not scope["path"].startswith("/api/"):
             await self.app(scope, receive, send)
             return

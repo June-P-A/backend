@@ -22,8 +22,8 @@ async def run(action: str, backend: str | None) -> None:
         await telegram_service.delete_webhook()
         print("Webhook removed: the app polls Telegram again.")
         return
-    if not backend:
-        raise SystemExit("Give the backend address, e.g. https://my-backend.vercel.app")
+    if not backend or not backend.startswith("https://"):
+        raise SystemExit("Give the backend's https address, e.g. https://my-backend.vercel.app")
     if not config.TELEGRAM_WEBHOOK_SECRET:
         raise SystemExit(f"Set TELEGRAM_WEBHOOK_SECRET ({config.HOOK_SECRET_MIN_LENGTH}+ characters) in .env first.")
     url = backend.rstrip("/") + "/hooks/telegram"

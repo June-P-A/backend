@@ -5,9 +5,9 @@ which can do nothing but this one job, and is answered 404 (as if absent) while 
 """
 
 import hmac
-from typing import Annotated, Any
+from typing import Annotated
 
-from fastapi import APIRouter, Body, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 
 from june_backend import config
 from june_backend.controllers import reminder as reminders
@@ -29,12 +29,18 @@ def _check(secret: str | None, given: str | None) -> None:
 
 @router.post("/telegram")
 async def telegram(
-    update: Annotated[dict[str, Any], Body()],
+    request: Request,
     token: Annotated[str | None, Header(alias="X-Telegram-Bot-Api-Secret-Token")] = None,
 ) -> dict[str, bool]:
     """Telegram calls this with each message and button press. Failures are told to the user, not to Telegram,
-    which would only send the same update again."""
+    which would only send the same update again. The secret is checked before the body is even read."""
     _check(config.TELEGRAM_WEBHOOK_SECRET, token)
+    try:
+        update = await request.json()
+    except ValueError:
+        raise HTTPException(400) from None
+    if not isinstance(update, dict):
+        raise HTTPException(400)
     if telegram_service.configured:
         await _chat.receive(update)
     return {"ok": True}

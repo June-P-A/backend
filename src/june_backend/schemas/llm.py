@@ -6,21 +6,18 @@ from uuid import UUID
 from pydantic import AfterValidator, Field, SecretStr
 
 from june_backend.models.llm import AgentName, LLMModel, Provider
+from june_backend.net import refused_host
 from june_backend.schemas.common import PatchModel, RequestModel, ResponseModel
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
-
-
-# Cloud servers answer secrets at these addresses; a model address must never point there.
-_METADATA_HOSTS = {"metadata", "metadata.google.internal", "169.254.169.254", "fd00:ec2::254"}
 
 
 def _http_url(value: str) -> str:
     parsed = urlparse(value)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError("Enter a full address starting with http:// or https://")
-    host = (parsed.hostname or "").lower()
-    if host in _METADATA_HOSTS or host.startswith("169.254."):
+    # Names are looked up later (services/llm.py), where waiting for DNS doesn't hold up other requests.
+    if refused_host(parsed.hostname or ""):
         raise ValueError("That address can't be used for a model")
     return value.rstrip("/")
 

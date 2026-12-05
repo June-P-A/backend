@@ -15,7 +15,7 @@ from june_backend.agent.deepseek import deepseek_model
 from june_backend.crypto import decrypt
 from june_backend.models.llm import AgentName, LLMModel, Provider
 from june_backend.schemas.llm import LLMModelTestResult, is_local
-from june_backend.services.llm import llm_service
+from june_backend.services.llm import check_address, llm_service
 
 # A local model can take a while to load the first time it is used.
 _TEST_TIMEOUT_SECONDS = 120
@@ -106,6 +106,7 @@ async def probe_tool_support(llm: LLMModel) -> LLMModelTestResult:
     """Ask the model to call a tool. Not answering is a failure; answering without the tool means it can't."""
     started = time.perf_counter()
     try:
+        await check_address(llm)  # again: the name may point somewhere else since the model was saved
         model = build_chat_model(llm).bind_tools([_ping])
         reply = await asyncio.wait_for(
             model.ainvoke("Call the _ping tool with the message 'hi'. Do not answer in text."),

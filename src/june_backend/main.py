@@ -31,6 +31,8 @@ logging.basicConfig(
     level=logging.WARNING, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S"
 )
 logging.getLogger("june_backend").setLevel(logging.INFO)
+# httpx logs each request's address at INFO, and Telegram's addresses contain the bot token.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 logger = logging.getLogger(__name__)
 
