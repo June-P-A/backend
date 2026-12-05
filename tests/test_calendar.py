@@ -235,6 +235,7 @@ async def test_a_bug_in_our_own_code_is_not_disguised():
 class MemoryCredentials:
     def __init__(self):
         self.saved = None
+        self.logins = {}
 
     async def get(self):
         return self.saved
@@ -244,6 +245,13 @@ class MemoryCredentials:
 
     async def delete(self):
         self.saved = None
+
+    async def add_login(self, login):
+        self.logins[login.id] = login
+
+    async def take_login(self, login_id):
+        login = self.logins.pop(login_id, None)
+        return (login.code_verifier, login.expires_at) if login else None
 
 
 class FakeFlow:
@@ -263,8 +271,8 @@ def key(monkeypatch):
     monkeypatch.setattr(config, "TOKEN_KEY", Fernet.generate_key().decode())
 
 
-def test_the_login_link_asks_for_calendar_events_only_and_offline_access():
-    url = GoogleAuthService(MemoryCredentials()).start_login()
+async def test_the_login_link_asks_for_calendar_events_only_and_offline_access():
+    url = await GoogleAuthService(MemoryCredentials()).start_login()
     assert "calendar.events" in url and "access_type=offline" in url and "prompt=consent" in url
     assert "code_challenge=" in url and "state=" in url and "client_id=client-id" in url
     assert "client-secret" not in url
@@ -274,7 +282,7 @@ async def test_a_login_can_only_be_finished_by_the_one_that_was_started(monkeypa
     auth = GoogleAuthService(MemoryCredentials())
     with pytest.raises(BusinessRuleError, match="no longer valid"):
         await auth.finish_login("the-code", "made-up-state")  # e.g. a link someone else crafted
-    url = auth.start_login()
+    url = await auth.start_login()
     state = url.split("state=")[1].split("&")[0]
     monkeypatch.setattr(auth, "_flow", lambda verifier=None: FakeFlow())
     await auth.finish_login("the-code", state)
@@ -282,17 +290,30 @@ async def test_a_login_can_only_be_finished_by_the_one_that_was_started(monkeypa
         await auth.finish_login("the-code", state)  # the same link twice
 
 
+async def test_a_login_started_on_one_instance_can_be_finished_on_another(monkeypatch, key):
+    store = MemoryCredentials()  # stands in for the shared database
+    state = (await GoogleAuthService(store).start_login()).split("state=")[1].split("&")[0]
+    assert state not in store.logins  # only a hash of the state is kept
+    other = GoogleAuthService(store)
+    monkeypatch.setattr(other, "_flow", lambda verifier=None: FakeFlow())
+    await other.finish_login("the-code", state)
+    assert store.saved is not None
+
+
 async def test_an_expired_login_is_refused(monkeypatch):
-    auth = GoogleAuthService(MemoryCredentials())
-    auth._logins["old"] = ("v", datetime.now(UTC) - timedelta(minutes=1))
+    store = MemoryCredentials()
+    auth = GoogleAuthService(store)
+    state = (await auth.start_login()).split("state=")[1].split("&")[0]
+    for login in store.logins.values():
+        login.expires_at = datetime.now(UTC) - timedelta(minutes=1)
     with pytest.raises(BusinessRuleError, match="no longer valid"):
-        await auth.finish_login("the-code", "old")
+        await auth.finish_login("the-code", state)
 
 
 async def test_the_refresh_token_is_kept_encrypted(monkeypatch, key):
     store = MemoryCredentials()
     auth = GoogleAuthService(store)
-    state = auth.start_login().split("state=")[1].split("&")[0]
+    state = (await auth.start_login()).split("state=")[1].split("&")[0]
     monkeypatch.setattr(auth, "_flow", lambda verifier=None: FakeFlow())
     await auth.finish_login("the-code", state)
     assert "refresh-secret" not in store.saved.encrypted_refresh_token
@@ -311,7 +332,7 @@ async def test_the_refresh_token_is_kept_encrypted(monkeypatch, key):
 async def test_a_login_without_what_is_needed_connects_nothing(monkeypatch, key, flow, message):
     store = MemoryCredentials()
     auth = GoogleAuthService(store)
-    state = auth.start_login().split("state=")[1].split("&")[0]
+    state = (await auth.start_login()).split("state=")[1].split("&")[0]
     monkeypatch.setattr(auth, "_flow", lambda verifier=None: flow)
     with pytest.raises(BusinessRuleError, match=message):
         await auth.finish_login("the-code", state)

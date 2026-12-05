@@ -3,9 +3,9 @@ from urllib.parse import parse_qs, urlparse
 from june_backend.services.google_auth import google_auth_service
 
 
-def login_url() -> dict[str, str]:
+async def login_url() -> dict[str, str]:
     """Where to send the user, and the `state` the web app keeps in a cookie to check the callback with."""
-    url = google_auth_service.start_login()
+    url = await google_auth_service.start_login()
     state = parse_qs(urlparse(url).query)["state"][0]
     return {"url": url, "state": state}
 

@@ -29,7 +29,7 @@ async def connect() -> LoginStart:
     The web app keeps `state` in a cookie of the browser that started, so a link someone else made can't
     finish a login here.
     """
-    return LoginStart(**controller.login_url())
+    return LoginStart(**await controller.login_url())
 
 
 @router.post("/finish", status_code=204)

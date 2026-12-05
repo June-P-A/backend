@@ -4,6 +4,7 @@ Only a refresh token is kept, encrypted. It is exchanged for a short-lived acces
 """
 
 import asyncio
+import hashlib
 import logging
 import os
 from datetime import UTC, datetime, timedelta
@@ -16,7 +17,7 @@ from google_auth_oauthlib.flow import Flow
 from june_backend import config
 from june_backend.crypto import decrypt, encrypt
 from june_backend.exceptions import BusinessRuleError
-from june_backend.models.google_credential import GoogleCredential
+from june_backend.models.google_credential import GoogleCredential, GoogleLogin
 from june_backend.repositories.google_credential import GoogleCredentialRepository
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,10 @@ NOT_CONNECTED = "Google Calendar isn't connected. Open {url} in your browser to 
 RECONNECT = "Google Calendar access has expired or was taken away. Open {url} in your browser to connect it again."
 
 
+def _login_id(state: str) -> str:
+    return hashlib.sha256(state.encode()).hexdigest()
+
+
 def connect_url() -> str:
     return config.GOOGLE_REDIRECT_URI.rsplit("/", 1)[0] + "/connect"
 
@@ -42,9 +47,6 @@ def connect_url() -> str:
 class GoogleAuthService:
     def __init__(self, credentials: GoogleCredentialRepository | None = None) -> None:
         self._credentials = credentials or GoogleCredentialRepository()
-        # state -> (PKCE verifier, expiry) of logins that were started and not finished. In memory is enough: a
-        # restart in the middle of a login only means starting it again.
-        self._logins: dict[str, tuple[str, datetime]] = {}
 
     @property
     def configured(self) -> bool:
@@ -71,18 +73,21 @@ class GoogleAuthService:
             self._client_config(), scopes=SCOPES, redirect_uri=config.GOOGLE_REDIRECT_URI, code_verifier=verifier
         )
 
-    def start_login(self) -> str:
-        """The Google page to send the user to. Remembers the login so only its own callback is accepted."""
-        now = datetime.now(UTC)
-        self._logins = {state: login for state, login in self._logins.items() if login[1] > now}
+    async def start_login(self) -> str:
+        """The Google page to send the user to. Remembers the login (in the database, so any instance can finish
+        it) so only its own callback is accepted."""
         flow = self._flow()
         url, state = flow.authorization_url(prompt="consent", include_granted_scopes="false")
-        self._logins[state] = (flow.code_verifier, now + _LOGIN_LIFETIME)
+        await self._credentials.add_login(
+            GoogleLogin(
+                id=_login_id(state), code_verifier=flow.code_verifier, expires_at=datetime.now(UTC) + _LOGIN_LIFETIME
+            )
+        )
         return url
 
     async def finish_login(self, code: str, state: str) -> None:
         """Trade the code Google sent back for permission, and keep the refresh token."""
-        login = self._logins.pop(state, None)
+        login = await self._credentials.take_login(_login_id(state))
         if login is None or login[1] < datetime.now(UTC):
             raise BusinessRuleError("This login link is no longer valid. Start again from the connect address.")
         flow = self._flow(verifier=login[0])
