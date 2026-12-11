@@ -25,9 +25,13 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> dict:
     async def delete_due_messages():
         return 1
 
+    async def deliver_calendar_alerts():
+        return 3
+
     monkeypatch.setattr(hooks._chat, "receive", receive)
     monkeypatch.setattr(hooks._chat, "delete_due_messages", delete_due_messages)
     monkeypatch.setattr(hooks.reminders, "deliver_due_reminders", deliver_due_reminders)
+    monkeypatch.setattr(hooks.reminders, "deliver_calendar_alerts", deliver_calendar_alerts)
     monkeypatch.setattr(hooks.telegram_service, "_token", "t")
     monkeypatch.setattr(hooks.telegram_service, "_chat_id", "1")
     monkeypatch.setattr(config, "TELEGRAM_WEBHOOK_SECRET", SECRET)
@@ -62,7 +66,7 @@ def test_cron_refuses_without_the_secret(client, calls, headers):
 @pytest.mark.parametrize("method", ["get", "post"])
 def test_cron_sends_due_reminders_and_deletes_due_messages(client, calls, method):
     response = getattr(client, method)("/hooks/cron", headers={"Authorization": f"Bearer {SECRET}"})
-    assert response.json() == {"sent": 2, "deleted": 1} and calls["cron"] == 1
+    assert response.json() == {"sent": 2, "deleted": 1, "alerts": 3} and calls["cron"] == 1
 
 
 def test_hooks_are_absent_while_their_secret_is_not_set(client, calls, monkeypatch):

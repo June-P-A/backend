@@ -3,6 +3,7 @@ from uuid import UUID
 
 from june_backend.models.reminder import ReminderStatus
 from june_backend.schemas.reminder import ReminderCreate, ReminderResponse
+from june_backend.services.calendar_alerts import calendar_alert_service
 from june_backend.services.reminder import reminder_service
 from june_backend.services.reminder_delivery import deliver_due
 from june_backend.services.telegram import telegram_service
@@ -39,6 +40,13 @@ async def deliver_due_reminders() -> int:
     if not telegram_service.configured:
         return 0
     return await deliver_due(reminder_service, telegram_service)
+
+
+async def deliver_calendar_alerts() -> int:
+    """Send the calendar alerts and morning agenda that are due now. For a scheduler, like `deliver_due_reminders`."""
+    if not telegram_service.configured:
+        return 0
+    return await calendar_alert_service.deliver_due()
 
 
 async def send_test_message() -> None:

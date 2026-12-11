@@ -1,5 +1,5 @@
 import os
-from datetime import UTC, datetime, tzinfo
+from datetime import UTC, datetime, time, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -62,6 +62,19 @@ GOOGLE_REDIRECT_URI = os.getenv(
 # Reminders are sent to this Telegram chat by this bot. Without both, reminders are saved but never sent.
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN") or None
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID") or None
+
+
+def _agenda_time() -> time:
+    value = os.getenv("CALENDAR_AGENDA_TIME", "07:00")
+    try:
+        return time.fromisoformat(value)
+    except ValueError:
+        raise RuntimeError(f"CALENDAR_AGENDA_TIME={value!r} is not a time of day, e.g. 07:00") from None
+
+
+# When the day's calendar agenda is sent to Telegram, on the user's clock (JUNE_TIMEZONE). Events also get an alert
+# at the times their own Google reminders say.
+CALENDAR_AGENDA_TIME = _agenda_time()
 
 # On Vercel (which sets VERCEL=1) the app only runs while it answers a request, so nothing can run in the
 # background: Telegram calls a webhook instead of being polled, and a scheduler calls /hooks/cron for reminders.

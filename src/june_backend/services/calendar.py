@@ -47,7 +47,7 @@ def _when(start: datetime, end: datetime, all_day: bool) -> str:
     return f"{start:%A %d %B %Y, %H:%M}–{end:%H:%M} ({start.tzname()})"
 
 
-def _moment(value: dict[str, str]) -> tuple[datetime, bool]:
+def event_time(value: dict[str, str]) -> tuple[datetime, bool]:
     """A Google event time as a datetime on the user's clock; the flag says it is a whole day."""
     if "dateTime" in value:
         return datetime.fromisoformat(value["dateTime"]).astimezone(_local()), False
@@ -55,8 +55,8 @@ def _moment(value: dict[str, str]) -> tuple[datetime, bool]:
 
 
 def to_response(item: dict[str, Any]) -> EventResponse:
-    start, all_day = _moment(item["start"])
-    end, _ = _moment(item["end"])
+    start, all_day = event_time(item["start"])
+    end, _ = event_time(item["end"])
     return EventResponse(
         id=item["id"],
         summary=item.get("summary") or "(no title)",
@@ -92,8 +92,8 @@ def _busy(events: list[dict[str, Any]]) -> list[tuple[datetime, datetime]]:
     for item in events:
         if item.get("status") == "cancelled" or item.get("transparency") == "transparent":
             continue
-        start, _ = _moment(item["start"])
-        end, _ = _moment(item["end"])
+        start, _ = event_time(item["start"])
+        end, _ = event_time(item["end"])
         spans.append((start, end))
     return sorted(spans)
 
@@ -174,6 +174,26 @@ class CalendarService:
                 .execute()
                 .get("items", [])
             )
+
+        return await self._run(work)
+
+    async def upcoming(self, start: datetime, end: datetime) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Events between two times, with the calendar's default reminders (used by events that set none)."""
+
+        def work(service: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+            found = (
+                service.events()
+                .list(
+                    calendarId=_CALENDAR,
+                    timeMin=start.isoformat(),
+                    timeMax=end.isoformat(),
+                    maxResults=250,
+                    singleEvents=True,
+                    orderBy="startTime",
+                )
+                .execute()
+            )
+            return found.get("items", []), found.get("defaultReminders", [])
 
         return await self._run(work)
 

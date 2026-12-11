@@ -23,6 +23,7 @@ from june_backend.routes.reminder import router as reminder_router
 from june_backend.routes.thread import router as thread_router
 from june_backend.security import BodySizeLimitMiddleware, ServiceKeyMiddleware, check_service_key
 from june_backend.services.reminder import reminder_service
+from june_backend.services.calendar_alerts import calendar_alert_service, deliver_calendar_alerts
 from june_backend.services.reminder_delivery import deliver_reminders
 from june_backend.services.telegram import telegram_service
 
@@ -44,10 +45,11 @@ async def lifespan(_: FastAPI):
     try:
         async with agent_lifespan():
             if config.SERVERLESS:
-                logger.info("Serverless: Telegram arrives by webhook and reminders by /hooks/cron")
+                logger.info("Serverless: Telegram arrives by webhook, reminders and calendar alerts by /hooks/cron")
             elif telegram_service.configured:
                 telegram_tasks = [
                     asyncio.create_task(deliver_reminders(reminder_service, telegram_service)),
+                    asyncio.create_task(deliver_calendar_alerts(calendar_alert_service)),
                     asyncio.create_task(TelegramChat(telegram_service).poll_forever()),
                 ]
             else:

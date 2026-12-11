@@ -48,8 +48,9 @@ async def telegram(
 
 @router.api_route("/cron", methods=["GET", "POST"])
 async def cron(authorization: Annotated[str | None, Header()] = None) -> dict[str, int]:
-    """Call every minute: sends due reminders and deletes account-number messages whose time is up."""
+    """Call every minute: sends due reminders and calendar alerts, and deletes account-number messages whose time is up."""
     _check(config.CRON_SECRET, (authorization or "").removeprefix("Bearer "))
     sent = await reminders.deliver_due_reminders()
     deleted = await _chat.delete_due_messages() if telegram_service.configured else 0
-    return {"sent": sent, "deleted": deleted}
+    alerts = await reminders.deliver_calendar_alerts()
+    return {"sent": sent, "deleted": deleted, "alerts": alerts}
