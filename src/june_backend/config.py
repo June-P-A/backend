@@ -1,3 +1,4 @@
+import logging
 import os
 from datetime import UTC, datetime, time, tzinfo
 from pathlib import Path
@@ -64,17 +65,25 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN") or None
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID") or None
 
 
-def _agenda_time() -> time:
-    value = os.getenv("CALENDAR_AGENDA_TIME", "07:00")
+AGENDA_DEFAULT = time(7, 0)
+
+
+def agenda_time(value: str | None) -> time:
+    """A time of day written as people write it: 07:00, 7:00, 07.00, 7.30 or 7. Anything else means the default,
+    because a typo here must not stop the whole app from starting."""
+    if not value or not value.strip():
+        return AGENDA_DEFAULT
+    hour, _, minute = value.strip().replace(".", ":").partition(":")
     try:
-        return time.fromisoformat(value)
+        return time(int(hour), int(minute or 0))
     except ValueError:
-        raise RuntimeError(f"CALENDAR_AGENDA_TIME={value!r} is not a time of day, e.g. 07:00") from None
+        logging.getLogger(__name__).warning("CALENDAR_AGENDA_TIME=%r is not a time like 07:00; using 07:00", value)
+        return AGENDA_DEFAULT
 
 
 # When the day's calendar agenda is sent to Telegram, on the user's clock (JUNE_TIMEZONE). Events also get an alert
 # at the times their own Google reminders say.
-CALENDAR_AGENDA_TIME = _agenda_time()
+CALENDAR_AGENDA_TIME = agenda_time(os.getenv("CALENDAR_AGENDA_TIME"))
 
 # On Vercel (which sets VERCEL=1) the app only runs while it answers a request, so nothing can run in the
 # background: Telegram calls a webhook instead of being polled, and a scheduler calls /hooks/cron for reminders.

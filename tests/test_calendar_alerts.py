@@ -85,6 +85,14 @@ def test_the_agenda_is_due_from_seven_for_a_few_hours():
     assert not agenda_due(at(15))
 
 
+@pytest.mark.parametrize(
+    ("written", "meant"),
+    [("07:00", time(7)), ("07.00", time(7)), ("7", time(7)), ("7.30", time(7, 30)), ("", time(7)), ("seven", time(7)), ("25:00", time(7))],
+)
+def test_the_agenda_time_is_read_as_people_write_it_and_a_typo_never_stops_the_app(written, meant):
+    assert config.agenda_time(written) == meant
+
+
 # --- sending ---------------------------------------------------------------------------------------------
 
 
