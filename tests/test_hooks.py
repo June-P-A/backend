@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from june_backend import config
 from june_backend.exceptions import register_exception_handlers
 from june_backend.routes import hooks
+from june_backend.services.calendar_alerts import CalendarRun
 
 SECRET = "s" * 40
 
@@ -26,7 +27,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> dict:
         return 1
 
     async def deliver_calendar_alerts():
-        return 3
+        return CalendarRun(local_time="2026-11-03T07:01+05:30", agenda_due=True, sent=3, agenda="sent")
 
     monkeypatch.setattr(hooks._chat, "receive", receive)
     monkeypatch.setattr(hooks._chat, "delete_due_messages", delete_due_messages)
@@ -66,7 +67,15 @@ def test_cron_refuses_without_the_secret(client, calls, headers):
 @pytest.mark.parametrize("method", ["get", "post"])
 def test_cron_sends_due_reminders_and_deletes_due_messages(client, calls, method):
     response = getattr(client, method)("/hooks/cron", headers={"Authorization": f"Bearer {SECRET}"})
-    assert response.json() == {"sent": 2, "deleted": 1, "alerts": 3} and calls["cron"] == 1
+    assert response.json() == {
+        "sent": 2,
+        "deleted": 1,
+        "alerts": 3,
+        "calendar": "ok",
+        "local_time": "2026-11-03T07:01+05:30",
+        "agenda_due": True,
+        "agenda": "sent",
+    } and calls["cron"] == 1
 
 
 def test_hooks_are_absent_while_their_secret_is_not_set(client, calls, monkeypatch):

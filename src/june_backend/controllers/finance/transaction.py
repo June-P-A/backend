@@ -1,11 +1,15 @@
 from uuid import UUID
 
+from june_backend.models.finance import Transaction
 from june_backend.schemas.common import Page
 from june_backend.schemas.finance import (
     TransactionCreate,
     TransactionFilters,
     TransactionResponse,
     TransactionUpdate,
+    TransferCreate,
+    TransferResponse,
+    TransferUpdate,
 )
 from june_backend.services.finance import transaction_service
 
@@ -34,3 +38,34 @@ async def update_transaction(transaction_id: UUID, data: TransactionUpdate) -> T
 
 async def delete_transaction(transaction_id: UUID) -> None:
     await transaction_service.delete(transaction_id)
+
+
+def _transfer(legs: list[Transaction]) -> TransferResponse:
+    out, into = legs
+    return TransferResponse(
+        transfer_id=out.transfer_id,
+        from_source_id=out.source_id,
+        to_source_id=into.source_id,
+        amount=out.amount,
+        title=out.title,
+        description=out.description,
+        status=out.status,
+        transaction_date=out.transaction_date,
+        legs=[TransactionResponse.model_validate(leg) for leg in legs],
+    )
+
+
+async def create_transfer(data: TransferCreate) -> TransferResponse:
+    return _transfer(await transaction_service.create_transfer(data))
+
+
+async def get_transfer(transfer_id: UUID) -> TransferResponse:
+    return _transfer(await transaction_service.get_transfer(transfer_id))
+
+
+async def update_transfer(transfer_id: UUID, data: TransferUpdate) -> TransferResponse:
+    return _transfer(await transaction_service.update_transfer(transfer_id, data))
+
+
+async def delete_transfer(transfer_id: UUID) -> None:
+    await transaction_service.delete_transfer(transfer_id)

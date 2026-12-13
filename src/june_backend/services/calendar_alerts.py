@@ -4,7 +4,7 @@ day's agenda each morning. Each message is claimed in the database before it is 
 import asyncio
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -23,6 +23,20 @@ INTERVAL_SECONDS = 60
 LOOK_AHEAD = timedelta(days=8)
 # A late start (the computer was off at agenda time) still sends the agenda within this long, not in the evening.
 AGENDA_LATEST = timedelta(hours=5)
+
+
+@dataclass(frozen=True)
+class CalendarRun:
+    """What one check did, for /hooks/cron to report: enough to tell why nothing arrived."""
+
+    local_time: str  # the time June thinks it is for the user; wrong when JUNE_TIMEZONE is missing
+    agenda_due: bool
+    status: str = "ok"  # or why nothing could be checked
+    sent: int = 0
+    agenda: str = "not due"  # not due, sent, already sent or failed
+
+    def but(self, **changes: Any) -> "CalendarRun":
+        return replace(self, **changes)
 
 
 @dataclass(frozen=True)
@@ -128,25 +142,32 @@ class CalendarAlertService:
         self._alerts = alerts or CalendarAlertRepository()
         self._auth = auth or google_auth_service
 
-    async def deliver_due(self, now: datetime | None = None) -> int:
-        """Send the event alerts and the agenda that are due now. Returns how many messages were sent."""
-        if not self._telegram.configured or not await self._auth.is_connected():
-            return 0
+    async def deliver_due(self, now: datetime | None = None) -> CalendarRun:
+        """Send the event alerts and the agenda that are due now, and say what happened and why."""
         now = now or utc_now()
-        today = now.astimezone(config.local_timezone()).date()
+        local = now.astimezone(config.local_timezone())
+        run = CalendarRun(local_time=local.isoformat(timespec="minutes"), agenda_due=agenda_due(now))
+        if not self._telegram.configured:
+            return run.but(status="telegram not set up")
+        if not await self._auth.is_connected():
+            return run.but(status="google not connected")
         # From the start of the day, so the agenda also lists what already began; alerts skip started events.
-        day_start = datetime.combine(today, time(0), tzinfo=config.local_timezone())
+        day_start = datetime.combine(local.date(), time(0), tzinfo=config.local_timezone())
         try:
             items, defaults = await self._calendar.upcoming(day_start, now + LOOK_AHEAD)
         except BusinessRuleError as exc:  # Google disconnected or unreachable: try again next time
             logger.info("Calendar alerts skipped: %s", exc)
-            return 0
+            return run.but(status=f"google error: {exc}")
         sent = 0
         for alert in due_alerts(items, defaults, now):
             sent += await self._send_once(alert.key, alert_text(alert, now))
-        if agenda_due(now):
-            sent += await self._send_once(f"agenda|{today.isoformat()}", agenda_text(items, today))
-        return sent
+        agenda = "not due"
+        if run.agenda_due:
+            agenda_sent = await self._send_once(f"agenda|{local.date().isoformat()}", agenda_text(items, local.date()))
+            agenda = "sent" if agenda_sent else "already sent or failed"
+            logger.info("Morning agenda for %s: %s", local.date(), agenda)
+            sent += agenda_sent
+        return run.but(sent=sent, agenda=agenda)
 
     async def _send_once(self, key: str, text: str) -> int:
         if not await self._alerts.claim(key):

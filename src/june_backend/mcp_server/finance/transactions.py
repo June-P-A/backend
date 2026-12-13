@@ -10,8 +10,8 @@ from june_backend.mcp_server.core.confirm import confirm_destructive
 from june_backend.mcp_server.core.toolkit import Toolkit
 from june_backend.models.finance import TransactionStatus, TransactionType
 from june_backend.schemas.common import BusinessDate, OptionalText, Page, PositiveMoney, UtcDateTime
-from june_backend.mcp_server.finance.views import TransactionView, transaction_page, transaction_view
-from june_backend.schemas.finance import TransactionCreate, TransactionFilters, TransactionUpdate
+from june_backend.mcp_server.finance.views import TransactionView, TransferView, transaction_page, transaction_view
+from june_backend.schemas.finance import TransactionCreate, TransactionFilters, TransactionUpdate, TransferCreate
 
 TransactionId = Annotated[UUID, Field(description="Id of the transaction, from search_transactions")]
 Title = Annotated[str, Field(min_length=1, max_length=150)]
@@ -90,6 +90,32 @@ def register(kit: Toolkit) -> None:
         return transaction_view(await controller.create_transaction(data))
 
     @kit.write
+    async def record_transfer(
+        from_source_id: Annotated[UUID, Field(description="Id of the money source the money leaves, from list_money_sources")],
+        to_source_id: Annotated[UUID, Field(description="Id of the money source the money goes into")],
+        amount: PositiveMoney,
+        title: Title = "Transfer",
+        status: TransactionStatus = TransactionStatus.COMPLETED,
+        description: OptionalText = None,
+        transaction_date: BusinessDate | None = None,
+    ) -> TransferView:
+        """Move money between two of the user's own sources, e.g. a bank withdrawal into cash or a top-up of an
+        e-wallet. Records both sides at once; it is not income or spending. Both sources need the same currency.
+        Use this, not an expense plus an income, whenever money only moves between the user's own sources.
+        """
+        fields = {
+            "from_source_id": from_source_id,
+            "to_source_id": to_source_id,
+            "amount": amount,
+            "title": title,
+            "status": status,
+            "description": description,
+        }
+        if transaction_date is not None:
+            fields["transaction_date"] = transaction_date
+        return TransferView.model_validate(await controller.create_transfer(TransferCreate(**fields)))
+
+    @kit.write
     async def update_transaction(
         transaction_id: TransactionId,
         source_id: SourceId | None = None,
@@ -101,7 +127,8 @@ def register(kit: Toolkit) -> None:
         status: TransactionStatus | None = None,
         transaction_date: BusinessDate | None = None,
     ) -> TransactionView:
-        """Edit a transaction, including completing or cancelling it. Balances are corrected automatically."""
+        """Edit a transaction, including completing or cancelling it. Balances are corrected automatically.
+        One side of a transfer can't be edited here; the user edits transfers in the June app."""
         data = TransactionUpdate(
             **changes(
                 source_id=source_id,
@@ -119,13 +146,15 @@ def register(kit: Toolkit) -> None:
     @kit.destructive
     async def delete_transaction(transaction_id: TransactionId, ctx: Context) -> dict[str, str]:
         """Permanently delete a transaction; if it was completed, its effect on the balance is reverted.
+        Deleting one side of a transfer deletes both sides.
 
         Asks the user to confirm.
         """
         record = await controller.get_transaction(transaction_id)
+        what = "transfer (both sides)" if record.transfer_id else record.transaction_type
         await confirm_destructive(
             ctx,
-            f"Permanently delete the {record.transaction_type} '{record.title}' of {record.amount} "
+            f"Permanently delete the {what} '{record.title}' of {record.amount} "
             f"dated {record.transaction_date:%Y-%m-%d}? This can't be undone.",
         )
         await controller.delete_transaction(transaction_id)

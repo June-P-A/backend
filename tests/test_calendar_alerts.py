@@ -149,28 +149,42 @@ def service(items, telegram=None, connected=True, **calendar):
 
 async def test_an_alert_is_sent_once():
     alerts, telegram, _ = service([event(location="Clinic", htmlLink="https://cal/e1")])
-    assert await alerts.deliver_due(at(14, 52)) == 1
-    assert await alerts.deliver_due(at(14, 53)) == 0
+    assert (await alerts.deliver_due(at(14, 52))).sent == 1
+    assert (await alerts.deliver_due(at(14, 53))).sent == 0
     assert telegram.sent == ["📅 Dentist in 8 min\nTuesday 03 November 2026, 15:00–16:00 (+0530)\n📍 Clinic\nhttps://cal/e1"]
 
 
 async def test_a_failed_send_is_tried_again():
     telegram = FakeTelegram(fail=True)
     alerts, _, claims = service([event()], telegram)
-    assert await alerts.deliver_due(at(14, 52)) == 0 and claims.keys == set()
+    assert (await alerts.deliver_due(at(14, 52))).sent == 0 and claims.keys == set()
     telegram.fail = False
-    assert await alerts.deliver_due(at(14, 53)) == 1
+    assert (await alerts.deliver_due(at(14, 53))).sent == 1
 
 
 async def test_the_agenda_goes_out_once_a_morning():
     alerts, telegram, _ = service([event("Standup", at(9), minutes=())])
-    assert await alerts.deliver_due(at(7, 1)) == 1
-    assert await alerts.deliver_due(at(7, 2)) == 0
+    assert (await alerts.deliver_due(at(7, 1))).sent == 1
+    assert (await alerts.deliver_due(at(7, 2))).sent == 0
     assert telegram.sent[0].startswith("☀️ Today")
 
 
-async def test_nothing_is_sent_without_google_or_while_it_fails():
+async def test_nothing_is_sent_without_google_or_while_it_fails_and_the_run_says_why():
     alerts, telegram, _ = service([event()], connected=False)
-    assert await alerts.deliver_due(at(14, 52)) == 0
+    run = await alerts.deliver_due(at(14, 52))
+    assert (run.sent, run.status) == (0, "google not connected")
     alerts, telegram, _ = service([], error=BusinessRuleError("Reconnect Google"))
-    assert await alerts.deliver_due(at(7, 1)) == 0 and telegram.sent == []
+    run = await alerts.deliver_due(at(7, 1))
+    assert (run.sent, run.status) == (0, "google error: Reconnect Google") and telegram.sent == []
+    telegram = FakeTelegram()
+    telegram.configured = False
+    alerts, _, _ = service([event()], telegram)
+    assert (await alerts.deliver_due(at(7, 1))).status == "telegram not set up"
+
+
+async def test_the_run_reports_the_local_time_and_what_happened_to_the_agenda():
+    alerts, _, _ = service([])
+    early = await alerts.deliver_due(at(6, 30))
+    assert (early.local_time, early.agenda_due, early.agenda, early.status) == ("2026-11-03T06:30+05:30", False, "not due", "ok")
+    assert (await alerts.deliver_due(at(7, 5))).agenda == "sent"
+    assert (await alerts.deliver_due(at(7, 6))).agenda == "already sent or failed"

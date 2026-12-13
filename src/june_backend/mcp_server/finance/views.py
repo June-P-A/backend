@@ -43,6 +43,34 @@ class TransactionView(_View):
     transaction_type: TransactionType
     status: TransactionStatus
     transaction_date: datetime
+    transfer_id: UUID | None = None
+    counterpart_source_id: UUID | None = None
+
+
+class StatementLineView(TransactionView):
+    balance_before: Decimal
+    balance_after: Decimal
+
+
+class StatementView(_View):
+    source_id: UUID
+    name: str
+    currency: str
+    opening_balance: Decimal
+    closing_balance: Decimal
+    current_balance: Decimal
+    balance_matches: bool
+    page: Page[StatementLineView]
+
+
+class TransferView(_View):
+    transfer_id: UUID
+    from_source_id: UUID
+    to_source_id: UUID
+    amount: Decimal
+    title: str
+    status: TransactionStatus
+    transaction_date: datetime
 
 
 def source_view(source: MoneySourceResponse) -> MoneySourceView:

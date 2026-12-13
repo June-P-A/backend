@@ -5,6 +5,8 @@ from june_backend.schemas.finance import (
     MoneySourceCreate,
     MoneySourceResponse,
     MoneySourceUpdate,
+    SourceStatement,
+    StatementQuery,
 )
 from june_backend.services.finance import money_source_service
 
@@ -33,3 +35,11 @@ async def deactivate_money_source(source_id: UUID) -> None:
 async def reveal_account_number(source_id: UUID) -> AccountNumberResponse:
     """The full account number, for the user's own screen. Never give this to the AI."""
     return AccountNumberResponse(account_number=await money_source_service.account_number(source_id))
+
+
+async def get_statement(source_id: UUID, query: StatementQuery) -> SourceStatement:
+    return await money_source_service.statement(source_id, query)
+
+
+async def recalculate_balance(source_id: UUID) -> MoneySourceResponse:
+    return MoneySourceResponse.model_validate(await money_source_service.recalculate_balance(source_id))

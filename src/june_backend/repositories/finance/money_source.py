@@ -55,3 +55,13 @@ class MoneySourceRepository(BaseRepository[MoneySource]):
         )
         if result is None or result.matched_count == 0:
             raise NotFoundError(f"MoneySource {source_id} not found")
+
+    async def set_balance(
+        self, source_id: UUID, balance: Decimal, db_session: AsyncClientSession | None = None
+    ) -> None:
+        """Replace the cached balance; only to repair it from the ledger."""
+        result = await MoneySource.find_one(MoneySource.id == source_id, session=db_session).update(
+            Set({MoneySource.current_balance: balance, MoneySource.updated_at: utc_now()}),
+        )
+        if result is None or result.matched_count == 0:
+            raise NotFoundError(f"MoneySource {source_id} not found")

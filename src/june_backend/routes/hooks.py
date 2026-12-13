@@ -47,10 +47,19 @@ async def telegram(
 
 
 @router.api_route("/cron", methods=["GET", "POST"])
-async def cron(authorization: Annotated[str | None, Header()] = None) -> dict[str, int]:
+async def cron(authorization: Annotated[str | None, Header()] = None) -> dict[str, int | str | bool]:
     """Call every minute: sends due reminders and calendar alerts, and deletes account-number messages whose time is up."""
     _check(config.CRON_SECRET, (authorization or "").removeprefix("Bearer "))
     sent = await reminders.deliver_due_reminders()
     deleted = await _chat.delete_due_messages() if telegram_service.configured else 0
-    alerts = await reminders.deliver_calendar_alerts()
-    return {"sent": sent, "deleted": deleted, "alerts": alerts}
+    calendar = await reminders.deliver_calendar_alerts()
+    return {
+        "sent": sent,
+        "deleted": deleted,
+        "alerts": calendar.sent,
+        # Why calendar messages did or didn't go out, so one call tells what is wrong.
+        "calendar": calendar.status,
+        "local_time": calendar.local_time,
+        "agenda_due": calendar.agenda_due,
+        "agenda": calendar.agenda,
+    }

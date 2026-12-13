@@ -7,7 +7,16 @@ from uuid import UUID
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, SecretStr
 
 from june_backend.models.finance import SourceType
-from june_backend.schemas.common import Money, OptionalText, PatchModel, RequestModel, ResponseModel
+from june_backend.schemas.common import (
+    DateRangeQuery,
+    Money,
+    OptionalText,
+    Page,
+    PatchModel,
+    RequestModel,
+    ResponseModel,
+)
+from june_backend.schemas.finance.transaction import TransactionResponse
 
 _SEPARATORS = re.compile(r"[\s-]")
 
@@ -85,3 +94,33 @@ class AccountNumberResponse(BaseModel):
     """Only from `GET /money-sources/{id}/account-number`, to show the number to the user."""
 
     account_number: str
+
+
+class StatementQuery(DateRangeQuery):
+    """One page of a money source's statement, newest first."""
+
+    limit: int = Field(default=50, ge=1, le=200)
+    offset: int = Field(default=0, ge=0)
+
+
+class StatementEntry(TransactionResponse):
+    """A transaction with the source's balance just before and just after it. Only completed transactions move
+    the balance, so for pending and cancelled ones both are the same."""
+
+    balance_before: Decimal
+    balance_after: Decimal
+
+
+class SourceStatement(BaseModel):
+    """A money source's transactions with running balances, worked out from its ledger when asked, so edits,
+    deletions and back-dated entries are always reflected."""
+
+    source_id: UUID
+    name: str
+    currency: str
+    opening_balance: Decimal = Field(description="The balance at the start of the period (before date_from)")
+    closing_balance: Decimal = Field(description="The balance at the end of the period (after date_to)")
+    current_balance: Decimal = Field(description="The balance June keeps for the source")
+    ledger_balance: Decimal = Field(description="The opening balance plus every completed transaction")
+    balance_matches: bool = Field(description="False when the kept balance has drifted from the ledger")
+    page: Page[StatementEntry]

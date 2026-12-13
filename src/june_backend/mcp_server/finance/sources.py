@@ -10,9 +10,12 @@ from june_backend.mcp_server.core.args import changes
 from june_backend.mcp_server.core.confirm import confirm_destructive
 from june_backend.mcp_server.core.toolkit import Toolkit
 from june_backend.models.finance import SourceType
-from june_backend.schemas.common import Money, OptionalText
-from june_backend.schemas.finance import MoneySourceCreate, MoneySourceUpdate
-from june_backend.mcp_server.finance.views import MoneySourceView, source_view
+from june_backend.schemas.common import Money, OptionalText, UtcDateTime
+from june_backend.schemas.finance import MoneySourceCreate, MoneySourceUpdate, StatementQuery
+from june_backend.mcp_server.finance.views import MoneySourceView, StatementView, source_view
+
+# Statements return small pages so a model isn't flooded; it can page with offset.
+MAX_LINES = 25
 
 SourceId = Annotated[UUID, Field(description="Id of the money source, from list_money_sources")]
 
@@ -26,6 +29,20 @@ def register(kit: Toolkit) -> None:
         is_active is false (inactive only) or null (all).
         """
         return [source_view(source) for source in await controller.list_money_sources(is_active)]
+
+    @kit.read
+    async def get_source_statement(
+        source_id: SourceId,
+        date_from: UtcDateTime | None = None,
+        date_to: UtcDateTime | None = None,
+        limit: Annotated[int, Field(ge=1, le=MAX_LINES, description=f"Rows to return, 1-{MAX_LINES}; default 10")] = 10,
+        offset: Annotated[int, Field(ge=0)] = 0,
+    ) -> StatementView:
+        """One money source's transactions, newest first, each with the balance before and after it, plus the
+        balance at the start and end of the period. Use it for "what happened in my bank account" or "what was
+        my cash balance after X"."""
+        query = StatementQuery(date_from=date_from, date_to=date_to, limit=limit, offset=offset)
+        return StatementView.model_validate(await controller.get_statement(source_id, query))
 
     @kit.write
     async def create_money_source(

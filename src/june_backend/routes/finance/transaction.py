@@ -5,10 +5,14 @@ from fastapi import APIRouter, Query
 
 from june_backend.controllers.finance.transaction import (
     create_transaction,
+    create_transfer,
     delete_transaction,
+    delete_transfer,
     get_transaction,
+    get_transfer,
     list_transactions,
     update_transaction,
+    update_transfer,
 )
 from june_backend.schemas.common import Page
 from june_backend.schemas.finance import (
@@ -16,6 +20,9 @@ from june_backend.schemas.finance import (
     TransactionFilters,
     TransactionResponse,
     TransactionUpdate,
+    TransferCreate,
+    TransferResponse,
+    TransferUpdate,
 )
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
@@ -25,6 +32,30 @@ router = APIRouter(prefix="/transactions", tags=["transactions"])
 async def create(data: TransactionCreate) -> TransactionResponse:
     """Record a transaction. If it is `completed`, the money source balance is updated atomically."""
     return await create_transaction(data)
+
+
+@router.post("/transfers", response_model=TransferResponse, status_code=201)
+async def create_transfer_route(data: TransferCreate) -> TransferResponse:
+    """Move money between two of your own sources. Both sides are recorded together and are not counted
+    as income or spending."""
+    return await create_transfer(data)
+
+
+@router.get("/transfers/{transfer_id}", response_model=TransferResponse)
+async def get_transfer_route(transfer_id: UUID) -> TransferResponse:
+    return await get_transfer(transfer_id)
+
+
+@router.patch("/transfers/{transfer_id}", response_model=TransferResponse)
+async def update_transfer_route(transfer_id: UUID, data: TransferUpdate) -> TransferResponse:
+    """Edit a transfer; both sides and all affected balances change together."""
+    return await update_transfer(transfer_id, data)
+
+
+@router.delete("/transfers/{transfer_id}", status_code=204)
+async def delete_transfer_route(transfer_id: UUID) -> None:
+    """Hard delete both sides of a transfer, reverting their balance effects."""
+    await delete_transfer(transfer_id)
 
 
 @router.get("", response_model=Page[TransactionResponse])
