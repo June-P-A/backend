@@ -4,9 +4,11 @@ from june_backend.schemas.finance.money_source import (
     MoneySourceCreate,
     MoneySourceResponse,
     MoneySourceUpdate,
+    BalanceSide,
     SourceStatement,
     StatementEntry,
     StatementQuery,
+    TransactionBalances,
 )
 from june_backend.schemas.finance.transaction import (
     CategoryBreakdownQuery,
@@ -34,9 +36,11 @@ __all__ = [
     "MoneySourceResponse",
     "MoneySourceUpdate",
     "MonthlyCashflow",
+    "BalanceSide",
     "SourceStatement",
     "StatementEntry",
     "StatementQuery",
+    "TransactionBalances",
     "TransactionCreate",
     "TransactionFilters",
     "TransactionQuery",

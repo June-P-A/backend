@@ -9,6 +9,7 @@ from june_backend.controllers.finance.transaction import (
     delete_transaction,
     delete_transfer,
     get_transaction,
+    get_transaction_balances,
     get_transfer,
     list_transactions,
     update_transaction,
@@ -16,6 +17,7 @@ from june_backend.controllers.finance.transaction import (
 )
 from june_backend.schemas.common import Page
 from june_backend.schemas.finance import (
+    TransactionBalances,
     TransactionCreate,
     TransactionFilters,
     TransactionResponse,
@@ -66,6 +68,12 @@ async def list_all(filters: Annotated[TransactionFilters, Query()]) -> Page[Tran
 @router.get("/{transaction_id}", response_model=TransactionResponse)
 async def get_one(transaction_id: UUID) -> TransactionResponse:
     return await get_transaction(transaction_id)
+
+
+@router.get("/{transaction_id}/balances", response_model=TransactionBalances)
+async def balances(transaction_id: UUID) -> TransactionBalances:
+    """The source's balance just before and after this transaction; both sides for a transfer."""
+    return await get_transaction_balances(transaction_id)
 
 
 @router.patch("/{transaction_id}", response_model=TransactionResponse)

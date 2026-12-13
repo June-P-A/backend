@@ -12,6 +12,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from june_backend import config
 from june_backend.controllers import reminder as reminders
 from june_backend.controllers.telegram_chat import TelegramChat
+from june_backend.db import ensure_indexes
 from june_backend.services.telegram import telegram_service
 
 router = APIRouter(prefix="/hooks", include_in_schema=False)
@@ -50,6 +51,8 @@ async def telegram(
 async def cron(authorization: Annotated[str | None, Header()] = None) -> dict[str, int | str | bool]:
     """Call every minute: sends due reminders and calendar alerts, and deletes account-number messages whose time is up."""
     _check(config.CRON_SECRET, (authorization or "").removeprefix("Bearer "))
+    # Cold starts skip the index check to answer the user sooner; this makes up for it, once per process.
+    await ensure_indexes()
     sent = await reminders.deliver_due_reminders()
     deleted = await _chat.delete_due_messages() if telegram_service.configured else 0
     calendar = await reminders.deliver_calendar_alerts()

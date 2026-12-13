@@ -80,6 +80,10 @@ async def check(statements, of):
             offset += size
         assert [(i.balance_before, i.balance_after) for i in items] == [expected[i.id] for i in items]
     assert full.ledger_balance == ledger == await balance(of) and full.balance_matches
+    # One transaction on its own, through the real `$or` query, shows what its statement row shows.
+    for row_id, (before, after) in expected.items():
+        mine = [s for s in (await statements.balances_around(row_id)).sides if s.source_id == of.id]
+        assert [(s.balance_before, s.balance_after) for s in mine] == [(before, after)]
 
 
 async def test_running_balances_match_a_replay_with_ties_and_back_dated_rows():

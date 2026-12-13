@@ -111,6 +111,24 @@ class StatementEntry(TransactionResponse):
     balance_after: Decimal
 
 
+class BalanceSide(BaseModel):
+    """One money source's balance just before and just after a transaction."""
+
+    source_id: UUID
+    source_name: str
+    currency: str
+    balance_before: Decimal
+    balance_after: Decimal
+
+
+class TransactionBalances(BaseModel):
+    """What a transaction did to its source's balance; a transfer has two sides, the one money left first."""
+
+    transaction_id: UUID
+    counts: bool = Field(description="Only completed transactions move a balance")
+    sides: list[BalanceSide]
+
+
 class SourceStatement(BaseModel):
     """A money source's transactions with running balances, worked out from its ledger when asked, so edits,
     deletions and back-dated entries are always reflected."""

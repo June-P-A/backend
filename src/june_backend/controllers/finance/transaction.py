@@ -3,6 +3,7 @@ from uuid import UUID
 from june_backend.models.finance import Transaction
 from june_backend.schemas.common import Page
 from june_backend.schemas.finance import (
+    TransactionBalances,
     TransactionCreate,
     TransactionFilters,
     TransactionResponse,
@@ -11,7 +12,7 @@ from june_backend.schemas.finance import (
     TransferResponse,
     TransferUpdate,
 )
-from june_backend.services.finance import transaction_service
+from june_backend.services.finance import money_source_service, transaction_service
 
 
 async def create_transaction(data: TransactionCreate) -> TransactionResponse:
@@ -69,3 +70,7 @@ async def update_transfer(transfer_id: UUID, data: TransferUpdate) -> TransferRe
 
 async def delete_transfer(transfer_id: UUID) -> None:
     await transaction_service.delete_transfer(transfer_id)
+
+
+async def get_transaction_balances(transaction_id: UUID) -> TransactionBalances:
+    return await money_source_service.balances_around(transaction_id)

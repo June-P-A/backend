@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from langchain.messages import AnyMessage
 from langgraph.types import Interrupt
 
-from june_backend.agent import get_agent, is_running, run_config
+from june_backend.agent import is_running, ready_agent, run_config
 from june_backend.agent.approvals import waiting_on
 from june_backend.exceptions import ConflictError
 from june_backend.models.thread import Thread
@@ -36,14 +36,14 @@ class ThreadService:
     async def state(self, thread_id: str) -> tuple[list[AnyMessage], list[Interrupt]]:
         """The conversation, and the questions it is still waiting for the user to answer."""
         await self._threads.get_or_raise(thread_id)
-        state = await get_agent().aget_state(run_config(thread_id))
+        state = await (await ready_agent()).aget_state(run_config(thread_id))
         return state.values.get("messages", []), waiting_on(state)
 
     async def delete(self, thread_id: str) -> None:
         thread = await self._threads.get_or_raise(thread_id)
         if is_running(thread_id):
             raise ConflictError("This conversation is still running. Wait for it to finish, then delete it.")
-        await get_agent().checkpointer.adelete_thread(thread_id)
+        await (await ready_agent()).checkpointer.adelete_thread(thread_id)
         await self._threads.delete(thread)
 
 

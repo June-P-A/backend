@@ -1,5 +1,6 @@
 """Pins the AI SDK stream format the frontend depends on."""
 
+from unittest.mock import AsyncMock
 import json
 from types import SimpleNamespace
 
@@ -66,7 +67,7 @@ def ask(call_id, name="ask_money_manager"):
 
 
 async def collect(monkeypatch, agent, thread_id="t1"):
-    monkeypatch.setattr(ui_stream, "get_agent", lambda: agent)
+    monkeypatch.setattr(ui_stream, "ready_agent", AsyncMock(return_value=agent))
     user = UIMessage(id="1", role="user", parts=[{"type": "text", "text": "hi"}])
     lines = [line async for line in ui_stream.stream_ui_chat(thread_id, user)]
     assert lines[-1] == "data: [DONE]\n\n"

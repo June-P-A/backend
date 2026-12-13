@@ -1,5 +1,6 @@
 """The questions an agent asks before acting: showing them, and running only what the user really answered."""
 
+from unittest.mock import AsyncMock
 import json
 from types import SimpleNamespace
 
@@ -38,7 +39,7 @@ DELETE = question(
 
 
 async def run(monkeypatch, agent, *, message=True, resume=None):
-    monkeypatch.setattr(ui_stream, "get_agent", lambda: agent)
+    monkeypatch.setattr(ui_stream, "ready_agent", AsyncMock(return_value=agent))
     user = UIMessage(id="1", role="user", parts=[{"type": "text", "text": "hi"}]) if message else None
     answers = {key: Answer(**value) for key, value in (resume or {}).items()} or None
     lines = [line async for line in ui_stream.stream_ui_chat("t1", user, answers)]
@@ -173,13 +174,13 @@ async def test_a_model_that_cannot_be_reached_is_explained(monkeypatch, threads)
 
 
 async def test_run_chat_collects_the_reply_and_the_questions_still_open(monkeypatch, threads):
-    monkeypatch.setattr(ui_stream, "get_agent", lambda: FakeAgent([token("Hel"), token("lo")], waiting_after=[EDIT]))
+    monkeypatch.setattr(ui_stream, "ready_agent", AsyncMock(return_value=FakeAgent([token("Hel"), token("lo")], waiting_after=[EDIT])))
     user = UIMessage(id="1", role="user", parts=[{"type": "text", "text": "hi"}])
     outcome = await ui_stream.run_chat("t1", user)
     assert (outcome.text, outcome.errors, [q["id"] for q in outcome.questions]) == ("Hello", [], ["q1"])
 
 
 async def test_run_chat_has_no_open_questions_once_they_are_answered(monkeypatch, threads):
-    monkeypatch.setattr(ui_stream, "get_agent", lambda: FakeAgent([token("Done.")], waiting=[EDIT]))
+    monkeypatch.setattr(ui_stream, "ready_agent", AsyncMock(return_value=FakeAgent([token("Done.")], waiting=[EDIT])))
     outcome = await ui_stream.run_chat("t1", resume={"q1": Answer(type="approve")})
     assert (outcome.text, outcome.questions) == ("Done.", [])

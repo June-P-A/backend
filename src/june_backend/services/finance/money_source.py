@@ -8,15 +8,17 @@ from pydantic import SecretStr
 from june_backend.crypto import decrypt, encrypt
 from june_backend.db import transaction
 from june_backend.exceptions import BusinessRuleError, NotFoundError
-from june_backend.models.finance import MoneySource, SourceType, Transaction
+from june_backend.models.finance import MoneySource, SourceType, Transaction, TransactionStatus
 from june_backend.repositories.finance import MoneySourceRepository, TransactionRepository
 from june_backend.schemas.common import Page
 from june_backend.schemas.finance import (
+    BalanceSide,
     MoneySourceCreate,
     MoneySourceUpdate,
     SourceStatement,
     StatementEntry,
     StatementQuery,
+    TransactionBalances,
     TransactionFilters,
     TransactionResponse,
 )
@@ -120,6 +122,30 @@ class MoneySourceService:
             ledger_balance=ledger,
             balance_matches=ledger == source.current_balance,
             page=Page[StatementEntry](items=entries, total=total, limit=query.limit, offset=query.offset),
+        )
+
+    async def balances_around(self, transaction_id: UUID) -> TransactionBalances:
+        """The source's balance just before and after one transaction, the same as its statement row shows.
+
+        A transfer gives both sides, each with its own source's balances.
+        """
+        record = await self._transactions.get_or_raise(transaction_id)
+        rows = await self._transactions.legs(record.transfer_id) if record.transfer_id else [record]
+        sides = []
+        for row in rows:
+            source = await self._sources.get_or_raise(row.source_id)
+            before = source.opening_balance + await self._transactions.effect(row.source_id, older_than=row)
+            sides.append(
+                BalanceSide(
+                    source_id=source.id,
+                    source_name=source.name,
+                    currency=source.currency,
+                    balance_before=before,
+                    balance_after=before + row.balance_effect,
+                )
+            )
+        return TransactionBalances(
+            transaction_id=record.id, counts=record.status == TransactionStatus.COMPLETED, sides=sides
         )
 
     async def recalculate_balance(self, source_id: UUID) -> MoneySource:

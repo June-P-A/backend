@@ -17,7 +17,7 @@ from langchain.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 from langgraph.types import Interrupt
 from ollama import ResponseError as OllamaError
 
-from june_backend.agent import claim, close_interrupted_tool_calls, get_agent, release, run_config
+from june_backend.agent import claim, close_interrupted_tool_calls, ready_agent, release, run_config
 from june_backend.agent.approvals import approval_part, pending, resume_command
 from june_backend.exceptions import ConflictError, DomainError
 from june_backend.models.chat import Answer, UIMessage
@@ -186,7 +186,7 @@ async def _agent_chunks(thread_id: str, message: UIMessage | None, resume: dict[
     # An answer continues the message that asked the question, so it keeps that message's id.
     yield {"type": "start"} if resume else {"type": "start", "messageId": _new_id()}
     yield {"type": "start-step"}
-    agent = get_agent()
+    agent = await ready_agent()
     config = run_config(thread_id)
 
     try:

@@ -14,7 +14,11 @@ SECRET = "s" * 40
 
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch) -> dict:
-    seen: dict = {"updates": [], "cron": 0}
+    seen: dict = {"updates": [], "cron": 0, "indexes": 0}
+
+    async def ensure_indexes():
+        seen["indexes"] += 1
+        return True
 
     async def receive(update):
         seen["updates"].append(update)
@@ -29,6 +33,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> dict:
     async def deliver_calendar_alerts():
         return CalendarRun(local_time="2026-11-03T07:01+05:30", agenda_due=True, sent=3, agenda="sent")
 
+    monkeypatch.setattr(hooks, "ensure_indexes", ensure_indexes)
     monkeypatch.setattr(hooks._chat, "receive", receive)
     monkeypatch.setattr(hooks._chat, "delete_due_messages", delete_due_messages)
     monkeypatch.setattr(hooks.reminders, "deliver_due_reminders", deliver_due_reminders)
@@ -76,6 +81,7 @@ def test_cron_sends_due_reminders_and_deletes_due_messages(client, calls, method
         "agenda_due": True,
         "agenda": "sent",
     } and calls["cron"] == 1
+    assert calls["indexes"] == 1  # makes up for the index check a serverless cold start skips
 
 
 def test_hooks_are_absent_while_their_secret_is_not_set(client, calls, monkeypatch):

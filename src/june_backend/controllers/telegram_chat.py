@@ -21,7 +21,7 @@ from pydantic import BaseModel, ValidationError
 from pymongo import ReturnDocument
 
 from june_backend import config
-from june_backend.agent import get_agent, run_config
+from june_backend.agent import ready_agent, run_config
 from june_backend.agent.approvals import pending
 from june_backend.controllers import note as notes
 from june_backend.controllers import reminder as reminders
@@ -476,7 +476,7 @@ class TelegramChat:
             await self._telegram.answer_button(button["id"])
             return
         thread = self._last or self._conversation()
-        waiting = {interrupt.id for interrupt in await pending(get_agent(), run_config(thread))}
+        waiting = {interrupt.id for interrupt in await pending(await ready_agent(), run_config(thread))}
         if question_id not in waiting:
             await self._telegram.answer_button(button["id"], "That is no longer waiting.")
             await self._telegram.edit(message["message_id"], f"{message.get('text', '')}\n\n(no longer waiting)")

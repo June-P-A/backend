@@ -1,5 +1,6 @@
 """Chatting with June in Telegram: only the owner is heard, replies and buttons work, and polling is safe."""
 
+from unittest.mock import AsyncMock
 import asyncio
 from types import SimpleNamespace
 
@@ -91,7 +92,7 @@ def waiting(monkeypatch):
         return [SimpleNamespace(id=i) for i in state["ids"]]
 
     monkeypatch.setattr(telegram_chat, "pending", fake_pending)
-    monkeypatch.setattr(telegram_chat, "get_agent", lambda: None)
+    monkeypatch.setattr(telegram_chat, "ready_agent", AsyncMock(return_value=None))
     return state
 
 

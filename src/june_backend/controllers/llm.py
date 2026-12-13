@@ -1,6 +1,5 @@
 from uuid import UUID
 
-from june_backend.agent.models import probe_tool_support
 from june_backend.models.llm import AgentModel, AgentName
 from june_backend.schemas.llm import (
     AgentModelResponse,
@@ -43,6 +42,9 @@ async def delete_model(model_id: UUID) -> None:
 
 
 async def test_model(model_id: UUID) -> LLMModelTestResult:
+    # Imported here: the model clients take a second to load, and only this needs them.
+    from june_backend.agent.models import probe_tool_support
+
     result = await probe_tool_support(await llm_service.get(model_id))
     if result.ok:  # when the model couldn't be reached, what was known before still stands
         await llm_service.record_tool_support(model_id, result.supports_tools)

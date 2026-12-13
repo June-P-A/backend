@@ -224,6 +224,11 @@ async def assert_statement_is_right(ledger, statements, source):
     if items:
         assert items[0].balance_after == ledger_balance
         assert items[-1].balance_before == ledger.sources[source.id].opening_balance
+    # One transaction on its own shows exactly what its statement row shows.
+    for row_id, (before, after) in expected.items():
+        sides = (await statements.balances_around(row_id)).sides
+        mine = [side for side in sides if side.source_id == source.id]
+        assert len(mine) == 1 and (mine[0].balance_before, mine[0].balance_after) == (before, after)
 
 
 # --- running balances ----------------------------------------------------------------------------------
@@ -381,6 +386,39 @@ async def test_a_statement_for_a_missing_source_is_not_found(ledger, money):
 
 
 # --- transfers -----------------------------------------------------------------------------------------
+
+
+async def test_one_transaction_shows_its_balances_and_a_transfer_shows_both_sides(ledger, money):
+    service, statements = money
+    bank, cash = add_source(ledger), add_source(ledger, "Cash", "40.00")
+    lunch = await record(service, bank, "120.00", EXPENSE, when=T0)
+    waiting = await record(service, bank, "30.00", EXPENSE, PENDING, when=T0 + timedelta(hours=1))
+    out, into = await service.create_transfer(transfer(bank, cash, "200.00", title="Top-up"))
+
+    lunch_balances = await statements.balances_around(lunch.id)
+    assert lunch_balances.counts and [(s.source_name, s.balance_before, s.balance_after) for s in lunch_balances.sides] == [
+        ("Bank", Decimal("1000.00"), Decimal("880.00"))
+    ]
+    pending = await statements.balances_around(waiting.id)
+    # The transfer is dated T0, before the pending row, so it already counts there.
+    assert not pending.counts and pending.sides[0].balance_before == pending.sides[0].balance_after == Decimal("680.00")
+
+    # Either leg gives both sides, the one money left first, each with its own source's balances.
+    for leg in (out, into):
+        both = await statements.balances_around(leg.id)
+        assert both.transaction_id == leg.id and both.counts
+        assert [(s.source_name, s.balance_before, s.balance_after) for s in both.sides] == [
+            ("Bank", Decimal("880.00"), Decimal("680.00")),
+            ("Cash", Decimal("40.00"), Decimal("240.00")),
+        ]
+    await assert_statement_is_right(ledger, statements, bank)
+    await assert_statement_is_right(ledger, statements, cash)
+
+
+async def test_balances_for_a_missing_transaction_are_not_found(ledger, money):
+    _, statements = money
+    with pytest.raises(NotFoundError):
+        await statements.balances_around(uuid4())
 
 
 def transfer(source_from, source_to, amount="100.00", **fields):
