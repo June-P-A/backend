@@ -10,10 +10,11 @@ from june_backend.agent.tools import approvals, ask_agent
 from june_backend.models.llm import AgentName
 
 # What this agent may use from the finance MCP server: everything except what only outside clients should do.
-# Reads and `record_transaction` run straight away. Other changes need the user's approval first, and deleting
-# or deactivating asks for confirmation (see `approvals`).
+# Reads and recording (a transaction or a transfer) run straight away. Other changes need the user's approval
+# first, and deleting or deactivating asks for confirmation (see `approvals`).
 TOOLS = (
     "list_money_sources",
+    "get_source_statement",
     "list_categories",
     "search_transactions",
     "get_transaction",
@@ -21,6 +22,7 @@ TOOLS = (
     "get_monthly_cashflow",
     "get_spending_by_category",
     "record_transaction",
+    "record_transfer",
     "update_transaction",
     "delete_transaction",
     "create_money_source",
@@ -32,11 +34,12 @@ TOOLS = (
 )
 
 # Recording is how this agent is usually used, it can be edited afterwards, and the UI shows it: no approval.
-_WITHOUT_APPROVAL = ("record_transaction",)
+_WITHOUT_APPROVAL = ("record_transaction", "record_transfer")
 
 _ASK = (
     "Ask the Money Manager to look something up, record something or change something about the user's money: "
-    "accounts and their bank details, categories, balances, spending, income or transactions. The app asks the user to approve "
+    "accounts and their bank details, categories, balances, an account's statement, spending, income, transactions or "
+    "transfers between the user's own accounts. The app asks the user to approve "
     "changes and deletions, so do not ask for confirmation in the task. It cannot see this conversation, so write the task "
     "with everything it needs, including exact dates and amounts. Returns its answer as text."
 )

@@ -1,5 +1,7 @@
 """The Money Manager's changes wait for the user, using the real tool wiring (MCP tools, middleware, resume)."""
 
+from decimal import Decimal
+
 import pytest
 from conftest import tool_call
 from fastmcp import Context
@@ -166,3 +168,60 @@ async def test_an_old_answer_cannot_be_used_twice(monkeypatch, scripted, money_t
     with pytest.raises(Exception, match="Nothing is waiting"):
         resume_command(await pending(agent, config), {waiting[0].id: Answer(type="approve")})
     assert effects["updated"] == ["5"]
+
+
+# --- the real finance server ------------------------------------------------------------------------------
+
+
+@pytest.fixture
+async def finance_tools(monkeypatch):
+    """Every tool the real finance server offers the Money Manager; the controller's transfer is faked."""
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from june_backend.controllers.finance import transaction as controller
+    from june_backend.mcp_server.finance import build_finance_mcp
+
+    made = []
+
+    async def create_transfer(data):
+        made.append(data)
+        return SimpleNamespace(
+            transfer_id=uuid4(),
+            from_source_id=data.from_source_id,
+            to_source_id=data.to_source_id,
+            amount=data.amount,
+            title=data.title,
+            status=data.status,
+            transaction_date=datetime(2026, 12, 13, tzinfo=UTC),
+        )
+
+    monkeypatch.setattr(controller, "create_transfer", create_transfer)
+    async with MCPAdapter(build_finance_mcp(secured=False)) as adapter:
+        listed = await adapter.list_tools()
+        yield listed, made
+
+
+async def test_the_money_manager_gets_every_finance_tool(finance_tools):
+    from june_backend.agent.agents import money
+
+    listed, _ = finance_tools
+    # A tool added to the finance server but not to the agent is how transfers went missing once.
+    assert {t.name for t in allowed(listed, money.TOOLS)} == {t.name for t in listed} == set(money.TOOLS)
+
+
+async def test_the_money_manager_records_a_transfer_without_asking(monkeypatch, scripted, finance_tools):
+    from june_backend.agent.agents import money
+
+    listed, made = finance_tools
+    wallet, uber = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+    agent = world(
+        monkeypatch,
+        scripted,
+        allowed(listed, money.TOOLS),
+        calls("record_transfer", {"from_source_id": wallet, "to_source_id": uber, "amount": "5000", "title": "Top-up"}),
+        AIMessage(content="Moved LKR 5,000 from Wallet to Uber."),
+    )
+    assert await start(agent, run_config("t")) == []  # nothing waits for approval
+    assert [(str(d.from_source_id), str(d.to_source_id), d.amount) for d in made] == [(wallet, uber, Decimal("5000"))]
